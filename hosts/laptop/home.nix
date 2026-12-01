@@ -80,22 +80,26 @@
     categories = [ "Office" ];
   };
 
-  # Firefox as the default browser for http(s)/html links, plus the
-  # pre-existing manual associations (claude-cli, discord) that lived in an
-  # unmanaged ~/.config/mimeapps.list before this - preserved here so this
-  # declaration doesn't drop them.
-  xdg.mimeApps = {
-    enable = true;
-    defaultApplications = {
-      "text/html" = "firefox.desktop";
-      "x-scheme-handler/http" = "firefox.desktop";
-      "x-scheme-handler/https" = "firefox.desktop";
-      "x-scheme-handler/about" = "firefox.desktop";
-      "x-scheme-handler/unknown" = "firefox.desktop";
-      "x-scheme-handler/claude-cli" = "claude-code-url-handler.desktop";
-      "x-scheme-handler/discord" = "vesktop.desktop";
-    };
-  };
+  # Seed a mutable MIME database, like monitors.conf below. Electron
+  # needs to register OAuth URL handlers without writing to /nix/store.
+  xdg.mimeApps.enable = false;
+  home.activation.seedMimeApps = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+    target="${config.xdg.configHome}/mimeapps.list"
+    if [ ! -e "$target" ] && [ ! -L "$target" ]; then
+      run install -Dm644 "${pkgs.writeText "laptop-mimeapps.list" ''
+        [Default Applications]
+        text/html=firefox.desktop;
+        x-scheme-handler/http=firefox.desktop;
+        x-scheme-handler/https=firefox.desktop;
+        x-scheme-handler/about=firefox.desktop;
+        x-scheme-handler/unknown=firefox.desktop;
+        x-scheme-handler/claude-cli=claude-code-url-handler.desktop;
+        x-scheme-handler/discord=vesktop.desktop;
+        x-scheme-handler/x-github-desktop-dev-auth=github-desktop.desktop;
+        x-scheme-handler/x-github-client=github-desktop.desktop;
+      ''}" "$target"
+    fi
+  '';
 
   programs.bash = {
     enable = true;
