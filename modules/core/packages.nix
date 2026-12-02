@@ -223,7 +223,7 @@ in
     tor-browser
 
     # Git GUI
-    github-desktop
+    sourcegit
 
     # Secret Service (org.freedesktop.secrets) provider for apps that store
     # credentials (github-desktop, browsers, ...) - no GNOME/KDE session
