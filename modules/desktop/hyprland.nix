@@ -34,6 +34,18 @@
   # the comment above it) if it doesn't help, or tune further if it does.
   programs.hyprland.portalPackage = pkgsUnstable.xdg-desktop-portal-hyprland.overrideAttrs (old: {
     version = "unstable-2026-08-11";
+    nativeBuildInputs = (old.nativeBuildInputs or []) ++ [
+      pkgsUnstable.qt6.wrapQtAppsHook
+      pkgsUnstable.qt6.qttools
+    ];
+    buildInputs = (old.buildInputs or []) ++ [
+      pkgsUnstable.qt6.qtbase
+      pkgsUnstable.qt6.qtwayland
+    ];
+    cmakeFlags = (old.cmakeFlags or []) ++ [
+      "-DQT_DIR=${pkgsUnstable.qt6.qtbase.dev}/lib/cmake/Qt6"
+      "-DQt6_DIR=${pkgsUnstable.qt6.qtbase.dev}/lib/cmake/Qt6"
+    ];
     src = pkgs.fetchFromGitHub {
       owner = "hyprwm";
       repo = "xdg-desktop-portal-hyprland";
