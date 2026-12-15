@@ -8,6 +8,7 @@
   services.xserver.videoDrivers = [ "nvidia" ];
 
   hardware.graphics.enable = true;
+  hardware.nvidia-container-toolkit.enable = true;
 
   # hardware.graphics.enable above makes the GPU driver's libcuda.so.1
   # available under /run/opengl-driver, but that's only wired into

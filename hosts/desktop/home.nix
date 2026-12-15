@@ -30,6 +30,8 @@
       docker."mcr.microsoft.com" = [{ type = "insecureAcceptAnything"; }];
       docker."docker.io/nvidia" = [{ type = "insecureAcceptAnything"; }];
       docker."nvcr.io/nvidia" = [{ type = "insecureAcceptAnything"; }];
+      # Buildah copies cached build results from local container storage.
+      containers-storage."" = [{ type = "insecureAcceptAnything"; }];
       docker-daemon."" = [{ type = "insecureAcceptAnything"; }];
     };
   };

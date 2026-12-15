@@ -397,6 +397,9 @@
               yarn
               bun
               pnpm
+              poppler-utils
+              tesseract
+              pandoc
             ])
             ++ [
               ollamaPkg
