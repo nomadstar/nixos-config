@@ -37,9 +37,10 @@
     enable = true;
     nssmdns4 = true; # Allows software to resolve .local hostnames
     openFirewall = true; # Allows other devices to find this system
-    publish = {
-      enable = true;
-      userServices = true;
+    settings.publish = {
+      disable-publishing = false;
+      disable-user-service-publishing = false;
+      publish-addresses = true;
     };
   };
 }

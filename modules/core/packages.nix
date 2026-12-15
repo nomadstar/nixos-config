@@ -294,7 +294,6 @@ in
     gst_all_1.gst-plugins-bad
     gst_all_1.gst-plugins-ugly
     gst_all_1.gst-libav
-    gst_all_1.gst-vaapi
   ] ++ (with pkgsUnstable; [
     # Ships new releases often enough that waiting for nixos-25.11 means
     # running months-old versions - see flake.nix's pkgsUnstable comment.
@@ -310,6 +309,5 @@ in
     gst-plugins-bad
     gst-plugins-ugly
     gst-libav
-    gst-vaapi
   ]);
 }

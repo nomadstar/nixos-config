@@ -2,18 +2,18 @@
 
 rustPlatform.buildRustPackage rec {
   pname = "hypremoji";
-  version = "1.3.0";
+  version = "1.3.1";
 
   src = fetchFromGitHub {
     owner = "Musagy";
     repo = "hypremoji";
     tag = "v${version}";
-    hash = "sha256-GFqjPeufG8Vh2nq1155Os7+MfvuGJXsfApImPIyeupM=";
+    hash = "sha256-Hvb5nsJOP+Cu2pRkP/BfN0O6BSWBcnNMH2CTLQtn6D8=";
   };
 
   # Upstream doesn't commit a Cargo.lock (PKGBUILD just runs `cargo build`
   # against crates.io on install). Vendored here via `cargo generate-lockfile`
-  # against Cargo.toml at v1.3.0.
+  # against Cargo.toml at v1.3.1.
   cargoLock.lockFileContents = builtins.readFile ./Cargo.lock;
   postPatch = ''
     cp ${./Cargo.lock} Cargo.lock

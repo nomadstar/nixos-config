@@ -32,7 +32,7 @@ let
   '';
 
   greetdSwayConfig = pkgs.writeText "greetd-sway-config" ''
-    exec "${greetdSwaySetupOutput}; ${lib.getExe config.programs.regreet.package}; swaymsg exit"
+    exec "${greetdSwaySetupOutput}; ${lib.getExe config.services.displayManager.regreet.package}; swaymsg exit"
   '';
 in
 {
@@ -59,7 +59,7 @@ in
       "${lib.getExe' pkgs.dbus "dbus-run-session"} ${lib.getExe pkgs.sway} --unsupported-gpu --config ${greetdSwayConfig}";
   };
 
-  config.programs.regreet = {
+  config.services.displayManager.regreet = {
     enable = true;
 
     settings = {

@@ -5,18 +5,11 @@
   # 1. INPUTS
   # ============================================================================
   inputs = {
-    # Base system nixpkgs (stable 25.11)
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
-
-    # Rolling/bleeding-edge nixpkgs, kept separate from the stable `nixpkgs`
-    # above. The base system stays on 25.11 for reliability; `pkgsUnstable`
-    # is for opting individual fast-moving packages into newer versions instead
-    # (see opencode, ollama, codex, yt-dlp, etc.). Not `nixpkgs.follows`-ed to
-    # anything, on purpose: it's meant to drift from the pinned stable revision.
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
     # User environment manager
-    home-manager.url = "github:nix-community/home-manager/release-26.05";
+    home-manager.url = "github:nix-community/home-manager/master";
     home-manager.inputs.nixpkgs.follows = "nixpkgs";
 
     # Secret management with age / sops
@@ -42,7 +35,7 @@
     # below, modules/core/codebase-memory-mcp.nix, and repo-root .mcp.json).
     # Pinned to a release tag. `flake = false` to build from source with UI.
     codebase-memory-mcp = {
-      url = "github:DeusData/codebase-memory-mcp/v0.10.5";
+      url = "github:DeusData/codebase-memory-mcp/v0.13.0";
       flake = false;
     };
 
@@ -54,7 +47,7 @@
 
     # Reproducible ComfyUI runtime. Keep its nixpkgs pin independent: the
     # upstream flake packages ComfyUI together with matching PyTorch/ROCm
-    # wheels, which can move faster than this system's stable nixpkgs.
+    # wheels, which can move faster than this system nixpkgs.
     comfyui-nix.url = "github:utensils/comfyui-nix";
 
     # Windscribe VPN client for NixOS (unofficial repack of upstream Debian build).
@@ -94,7 +87,7 @@
     let
       system = "x86_64-linux";
 
-      # Base nixpkgs set (stable 25.11, unfree-free by default)
+      # Base nixpkgs set (rolling, unfree-free by default)
       pkgs = nixpkgs.legacyPackages.${system};
 
       # Opt-in unfree package set (for CUDA, VSCode, etc.)
@@ -124,10 +117,10 @@
       # Supply the desktop libraries expected by the upstream AppImage.
       orcaPkg = pkgs.appimageTools.wrapType2 rec {
         pname = "orca";
-        version = "1.4.245";
+        version = "1.4.311";
         src = pkgs.fetchurl {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
-          hash = "sha256-uNwzG8ck3gTasysc79OWlUANoVpTAiBUuXaC7a0f+dg=";
+          hash = "sha256-LZgHIY3X0LOBW/csj9/gpIIN3wxzMg8Lly5Abh8gidw=";
         };
         meta = {
           description = "Orca agent development environment (runs AI coding agents side by side)";
@@ -141,7 +134,7 @@
       # (`make -f Makefile.cbm cbm-with-ui`).
       codebaseMemoryMcp = pkgs.stdenv.mkDerivation {
         pname = "codebase-memory-mcp";
-        version = "0.10.5";
+        version = "0.13.0";
         src = codebase-memory-mcp;
 
         nativeBuildInputs = [
@@ -152,10 +145,11 @@
         buildInputs = [ pkgs.zlib ];
 
         npmRoot = "graph-ui";
+        env.ONNXRUNTIME_NODE_INSTALL = "skip";
         npmDeps = pkgs.fetchNpmDeps {
           name = "codebase-memory-mcp-graph-ui-npm-deps";
           src = "${codebase-memory-mcp}/graph-ui";
-          hash = "sha256-cDwGJi8M/t7eTHVKu6TzW7L9OUAQgB+0c+fiTgPn7cE=";
+          hash = "sha256-xTTcRqodgxO3lB7NhxEkQTfHxNbvg5yBGuo7nPO3HlE=";
         };
 
         buildPhase = ''

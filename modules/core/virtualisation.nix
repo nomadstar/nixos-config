@@ -83,7 +83,7 @@ WRAPPER
         docker-daemon."" = [{ type = "insecureAcceptAnything"; }];
       };
     };
-    registries.search = [ "docker.io" ];
+    registries.settings.unqualified-search-registries = [ "docker.io" ];
   };
 
   environment.systemPackages = [ pkgs.podman-compose ];

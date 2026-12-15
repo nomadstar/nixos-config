@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+# Resolve release assets before evaluating the flake. Nix verifies their hashes.
+nix shell github:NixOS/nixpkgs/nixos-unstable#python3 -c python3 - <<'PY'
+import base64, json, re, subprocess, urllib.request
+from pathlib import Path
+
+def release(repo):
+    with urllib.request.urlopen(f"https://api.github.com/repos/{repo}/releases/latest", timeout=30) as response:
+        data = json.load(response)
+    version = data["tag_name"].removeprefix("v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError(data["tag_name"])
+    return version, data["assets"]
+
+orca, assets = release("stablyai/orca")
+cbm, _ = release("DeusData/codebase-memory-mcp")
+digest = next(a["digest"] for a in assets if a["name"] == "orca-linux.AppImage")
+if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+    raise ValueError(digest)
+sri = "sha256-" + base64.b64encode(bytes.fromhex(digest[7:])).decode()
+path = Path("flake.nix")
+text = path.read_text()
+for pattern, value in [
+    (r'(pname = "orca";\s+version = ")[^"]+', orca),
+    (r'(orca-linux.AppImage";\s+hash = ")[^"]+', sri),
+    (r'(github:DeusData/codebase-memory-mcp/v)[^"]+', cbm),
+    (r'(pname = "codebase-memory-mcp";\s+version = ")[^"]+', cbm),
+]:
+    text, count = re.subn(pattern, lambda m: m[1] + value, text)
+    if count != 1:
+        raise ValueError(pattern)
+with urllib.request.urlopen("https://api.github.com/repos/Musagy/hypremoji/tags", timeout=30) as response:
+    versions = [t["name"][1:] for t in json.load(response) if re.fullmatch(r"v\d+\.\d+\.\d+", t["name"])]
+emoji = max(versions, key=lambda v: tuple(map(int, v.split("."))))
+folder = Path("modules/desktop/hypremoji")
+package, lock = folder / "package.nix", folder / "Cargo.lock"
+source = package.read_text()
+old = re.search(r'version = "([^"]+)"', source)[1]
+if old != emoji:
+    url = f"https://codeload.github.com/Musagy/hypremoji/tar.gz/refs/tags/v{emoji}"
+    digest = json.loads(subprocess.check_output(["nix", "store", "prefetch-file", "--unpack", "--json", url]))["hash"]
+    source = re.sub(r'hash = "sha256-[^"]+"', f'hash = "{digest}"', source, count=1)
+    package.write_text(source.replace(old, emoji))
+    lock.write_text(lock.read_text().replace(f'name = "hypremoji"\nversion = "{old}"', f'name = "hypremoji"\nversion = "{emoji}"'))
+path.write_text(text)
+PY
+nix flake update
+nix build .#nixosConfigurations.desktop.config.system.build.toplevel .#orca --no-link
+nix profile upgrade --all
+sudo nixos-rebuild switch --flake .#desktop
+sudo nix profile upgrade --profile /nix/var/nix/profiles/default orca
