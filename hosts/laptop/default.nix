@@ -1,6 +1,8 @@
 { config, lib, pkgs, ... }:
 
 {
+  environment.systemPackages = [ pkgs.keepassxc ];
+
   imports = [
     ./hardware-configuration.nix
     ./hardware-gpu.nix

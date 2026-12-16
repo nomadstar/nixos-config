@@ -79,7 +79,7 @@ nixos-config/
 │                              (formerly a separate `nomadstar/dotfiles`
 │                              repo/submodule - folded in, see below).
 ├── nvim/                      git submodule -> a personal NvChad-based Neovim
-│                              config, symlinked whole to ~/.config/nvim via
+│                              config, copied into ~/.config/nvim from
 │                              the `nvimConfig` flake input.
 └── assets/                    grub/, regreet/, wallpapers/ - originally
                                 planned as theming asset directories; the
@@ -355,6 +355,45 @@ Green-on-black, applied consistently rather than in just one place:
   frame assets) - out of scope for now, tracked in the roadmap.
 
 ## Desktop recovery
+
+### KWallet and GPG on the desktop
+
+The [desktop wallet module](hosts/desktop/kwallet.nix) uses KDE's
+`ksecretd` for Secret Service and KWallet Manager for the graphical interface.
+The laptop still uses KeePassXC. Choose GPG when creating a desktop wallet.
+Pinentry asks for the private key passphrase when needed. Browser extensions
+that communicate directly with KeePassXC require separate configuration.
+
+Check the active provider and your encryption keys after signing in.
+
+```sh
+busctl --user status org.freedesktop.secrets | head
+gpg --list-secret-keys --keyid-format long
+gpg --fingerprint
+```
+
+Keep a protected offline backup of the private key and wallet files before
+reinstalling. Secret Service attributes can include account metadata. Keep
+the entire `~/.local/share/kwalletd/` directory private. A public key can be
+published after reviewing its identities. It cannot restore the private
+key, even with the passphrase. Never commit private keys, revocation
+certificates, KDBX files or wallet data.
+
+### Writable application settings
+
+Both hosts use [the shared Home Manager module](hosts/writable-config.nix)
+to install writable preferences for nwg-displays, Hyprland, Hyprpaper,
+HyprEmoji, Alacritty, Waybar, Wofi, Mako, Neovim, Oh My Posh and desktop
+file associations. This allows applications to save settings such as
+`nwg-displays/config`, `hypr/workspaces.conf` and `nvim/lazy-lock.json`.
+
+At activation, [the installer](hosts/writable-config.py) updates files that
+still match the previous defaults. It preserves local edits and stores the
+latest defaults in `~/.local/state/desktop-defaults/`. Compare a local file
+with its counterpart there before merging changes. New upstream defaults
+can leave obsolete local files behind. Review those manually, especially
+when removing Neovim plugins. Security policies and static assets remain
+managed by Nix.
 
 ### Hyprland opens with default settings
 

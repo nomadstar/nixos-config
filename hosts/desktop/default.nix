@@ -4,6 +4,7 @@
   imports = [
     ./hardware-configuration.nix
     ./hardware-gpu.nix
+    ./kwallet.nix
     ../../modules/core
     ../../modules/desktop
     ../../modules/hardware/amdgpu.nix
