@@ -12,7 +12,7 @@ Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --todo        Incluye Nixpkgs, Home Manager, Orca, SONE, CBM e HyprEmoji.
 --comprobar   Construye con los archivos actuales sin actualizarlos.
 --restaurar   Recupera los archivos del respaldo indicado y los valida.
---aplicar     Activa la configuración construida con sudo.
+--aplicar     Activa con sudo. Si cambia NVIDIA o CBM, aplica al reiniciar.
 --perfiles    Actualiza también el perfil personal y Orca del perfil global.
 --host        Selecciona el equipo (desktop por defecto).
 HELP
@@ -143,7 +143,20 @@ fi
 nix store diff-closures /run/current-system "$system"
 trap - EXIT INT TERM
 if $apply; then
-  sudo nixos-rebuild switch --flake ".#$host" --no-update-lock-file
+  # El módulo NVIDIA y las sesiones de CBM pueden seguir usando los
+  # binarios del arranque incluso tras un switch parcialmente fallido.
+  action=switch
+  for program in nvidia-smi codebase-memory-mcp; do
+    previous=/run/booted-system/sw/bin/$program
+    if [[ -e $previous && ! $previous -ef $system/sw/bin/$program ]]; then
+      echo "Cambió $program desde el arranque. Se usará nixos-rebuild boot."
+      action=boot
+    fi
+  done
+  sudo nixos-rebuild "$action" --flake ".#$host" --no-update-lock-file
+  if [[ $action == boot ]]; then
+    echo "Configuración preparada. Guarda tu trabajo y reinicia para activarla."
+  fi
   if $profiles; then
     nix profile upgrade --all
     sudo nix profile upgrade --profile /nix/var/nix/profiles/default orca
