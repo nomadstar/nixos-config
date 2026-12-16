@@ -1,27 +1,12 @@
-{ config, pkgs, lib, nvimConfig, ... }:
+{ config, pkgs, ... }:
 
 {
   home.username = "nanixtus";
   home.homeDirectory = "/home/nanixtus";
 
-  # Dotfiles live directly in this repo under home/ (previously a separate
-  # `dotfiles` repo, fetched as its own flake input and linked in as a git
-  # submodule - unified into a single tree/checkout to cut the edit -> push
-  # -> `nix flake update dotfiles` -> rebuild round trip down to just edit ->
-  # rebuild). Full history of the old setup is still on GitHub at
-  # nomadstar/dotfiles if ever needed.
-  xdg.configFile."hypr/hyprland.conf".source = ../../home/hypr/hyprland.conf;
-  xdg.configFile."hypr/workspaces.conf".source = ../../home/hypr/workspaces.conf;
-  xdg.configFile."hypr/hypremoji.conf".source = ../../home/hypr/hypremoji.conf;
-  xdg.configFile."hypr/hyprpaper.conf".source = ../../home/hypr/hyprpaper.conf;
-  xdg.configFile."alacritty/alacritty.toml".source = ../../home/alacritty/alacritty.toml;
-  xdg.configFile."nwg-displays/config".source = ../../home/nwg-displays/config;
-  xdg.configFile."waybar/config.jsonc".source = ../../home/waybar/config.jsonc;
-  xdg.configFile."waybar/style.css".source = ../../home/waybar/style.css;
+  imports = [ (import ../writable-config.nix {}) ];
+
   xdg.configFile."wallpapers/matrix.png".source = ../../home/wallpapers/matrix.png;
-  xdg.configFile."wofi/config".source = ../../home/wofi/config;
-  xdg.configFile."wofi/style.css".source = ../../home/wofi/style.css;
-  xdg.configFile."mako/config".source = ../../home/mako/config;
   xdg.configFile."containers/policy.json".text = builtins.toJSON {
     default = [{ type = "reject"; }];
     transports = {
@@ -35,10 +20,6 @@
       docker-daemon."" = [{ type = "insecureAcceptAnything"; }];
     };
   };
-
-  # Personal Neovim (NvChad-based) config from the `nvimConfig` flake input -
-  # whole-directory symlink, same reasoning as the dotfiles entries above.
-  xdg.configFile."nvim".source = "${nvimConfig}";
 
   # Dark theme + green accent for GTK4/libadwaita apps (regreet, nemo, ...).
   # Needs `programs.dconf.enable` at the NixOS level (see modules/core) for
@@ -83,26 +64,21 @@
     categories = [ "Office" ];
   };
 
-  # Firefox as the default browser for http(s)/html links, plus the
-  # pre-existing manual associations (claude-cli, discord) that lived in an
-  # unmanaged ~/.config/mimeapps.list before this - preserved here so this
-  # declaration doesn't drop them.
-  xdg.mimeApps = {
-    enable = true;
-    defaultApplications = {
-      "text/html" = "firefox.desktop";
-      "x-scheme-handler/http" = "firefox.desktop";
-      "x-scheme-handler/https" = "firefox.desktop";
-      "x-scheme-handler/about" = "firefox.desktop";
-      "x-scheme-handler/unknown" = "firefox.desktop";
-      "x-scheme-handler/claude-cli" = "claude-code-url-handler.desktop";
-      "x-scheme-handler/discord" = "vesktop.desktop";
-    };
-  };
-
   programs.bash = {
     enable = true;
     initExtra = ''
+      if [[ -t 1 && -z ''${BASH_EXECUTION_STRING:-} ]]; then
+        if command -v fastfetch >/dev/null; then fastfetch; fi
+        echo
+        echo 'Recuerda los comandos de actualización programados:'
+        echo '  ~/nixos-config/actualizar                         — Actualizar aplicaciones seleccionadas'
+        echo '  ~/nixos-config/actualizar --todo                  — Actualizar todo el flake'
+        echo '  ~/nixos-config/actualizar --comprobar             — Verificar sin actualizar'
+        echo '  ~/nixos-config/actualizar --comprobar --aplicar   — Activar la configuración revisada'
+        echo '  ~/nixos-config/actualizar --restaurar ID          — Recuperar un respaldo'
+        echo
+      fi
+
       # Camoufox helper:
       # 1. Purges corrupted/empty addon cache directories (e.g. UBO missing manifest.json)
       #    so Camoufox re-downloads/extracts them without throwing InvalidAddonPath.
@@ -125,23 +101,7 @@
   programs.oh-my-posh = {
     enable = true;
     enableBashIntegration = true;
-    settings = builtins.fromJSON (builtins.readFile ../oh-my-posh-matrix.json);
   };
-
-  # monitors.conf is intentionally *not* managed above: nwg-displays (the
-  # Display Settings app) rewrites it in place whenever monitor layout
-  # changes, and a home-manager-managed file would be an immutable
-  # /nix/store symlink that nwg-displays can't write to and that a rebuild
-  # would silently reset. Instead, seed it once from the dotfiles repo's
-  # last-known-good layout, then leave it alone so nwg-displays owns it and
-  # user changes persist across rebuilds. hyprland.conf always sources it,
-  # so whatever is on disk is what Hyprland uses by default.
-  home.activation.seedMonitorsConf = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    target="$HOME/.config/hypr/monitors.conf"
-    if [ ! -e "$target" ]; then
-      run install -Dm644 "${../../home/hypr/monitors.conf}" "$target"
-    fi
-  '';
 
   home.stateVersion = "25.11";
 

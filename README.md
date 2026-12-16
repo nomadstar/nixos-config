@@ -11,15 +11,17 @@ submodule + pinned flake input); they've since been folded directly into
 to just edit -> rebuild. Full history of the old repo is still on GitHub if
 ever needed.
 
-Base: NixOS 25.11 (stable). Desktop: [Hyprland](https://hyprland.org/) on
+Base: `nixos-unstable`. Desktop: [Hyprland](https://hyprland.org/) on
 Wayland, with an i3-inspired keybinding layout and a green-on-black "Matrix"
 visual theme across the terminal, GTK apps, wallpaper, and boot.
+
+[Update commands](#updating-this-machine) · [Desktop recovery](#desktop-recovery) · [Keybindings](#hyprland-keybindings)
 
 ## Architecture
 
 ```
 nixos-config/
-├── flake.nix / flake.lock   Entry point. Inputs: nixpkgs (25.11, stable - the
+├── flake.nix / flake.lock   Entry point. Inputs: nixpkgs (nixos-unstable, the
 │                             base system), nixpkgs-unstable (rolling, opt-in
 │                             per package - see Package freshness below),
 │                             home-manager, sops-nix, nvimConfig (personal
@@ -112,8 +114,9 @@ last pinned - this has bitten this exact workflow before.
 `home/` (Hyprland, Alacritty, waybar, wofi, ...) used to need this same
 dance when it was a separate `dotfiles` repo/flake input. It's now a plain
 directory tracked directly in this repo, so editing e.g.
-`home/hypr/hyprland.conf` and running `sudo nixos-rebuild switch` is enough
-- no separate push or `flake.lock` update needed.
+[`home/hypr/hyprland.lua`](home/hypr/hyprland.lua) and running
+`./actualizar --comprobar --aplicar` on the desktop is enough. On the laptop,
+append `--host laptop`. Local edits do not require a separate push or lock update.
 
 ## Supported hosts
 
@@ -152,6 +155,56 @@ plain `git pull` here is enough - those commits are already referenced by
 `flake.lock`, which travels with the normal `git pull`. You only need the
 push-then-repin dance from the section above when you're the one making the
 `nvim/` edit in the first place.
+
+## Updating this machine
+
+Interactive Bash terminals show Fastfetch followed by **“Recuerda los comandos de actualización programados:”**. The reminder runs no updates.
+Home Manager generates `~/.bashrc` from [desktop](hosts/desktop/home.nix)
+or [laptop](hosts/laptop/home.nix) settings. Edit `programs.bash.initExtra`
+there to change the message. Scripts and non-interactive shells stay quiet.
+
+These commands work from any directory. **On the laptop, add `--host laptop`
+to every command.** Its terminal reminder already includes that flag.
+
+| Command | What it does |
+| --- | --- |
+| `~/nixos-config/actualizar` | Refresh selected application inputs and validate the build. |
+| `~/nixos-config/actualizar --todo` | Update all inputs in this flake and refresh Orca, codebase-memory-mcp and HyprEmoji releases. |
+| `~/nixos-config/actualizar --comprobar` | Validate the current checkout without updating dependencies. |
+| `~/nixos-config/actualizar --comprobar --aplicar` | Rebuild the reviewed checkout and activate it with sudo. |
+| `~/nixos-config/actualizar --restaurar ID` | Restore a backup by its printed ID and validate it. |
+
+### Review before activation
+
+Start with the first command for routine updates. It refreshes
+`antigravity-nix`, `claude-code`, `comfyui-nix`, `nvimConfig`, `omdrop-owl`,
+`sone` and `windscribe`. Both Nixpkgs inputs and Home Manager stay locked.
+Use `--todo` periodically for system and security updates, including Hyprland,
+GTK and ReGreet. It runs `nix flake update` in this repository only.
+
+The [script](actualizar) builds NixOS, checks the Lua configuration with
+the candidate Hyprland binary and prints the package differences against
+the running system. Review those and `git -C ~/nixos-config diff` before
+running the activation command. Activation builds from the files on disk,
+so review any edits made between the two steps. A build cannot test login
+on physical monitors.
+
+Add `--perfiles` to the activation command only if you also want to upgrade
+the user profile and Orca in the global profile. Run
+`~/nixos-config/actualizar --help` for all options.
+
+### Recovering an update
+
+Before updating or restoring, the script backs up `flake.nix`, `flake.lock`,
+`modules/desktop/hypremoji/package.nix` and its adjacent `Cargo.lock`.
+Find the backup ID in the command output or list saved directories with
+`ls "${XDG_STATE_HOME:-$HOME/.local/state}/nixos-config/actualizar"`.
+
+Update and validation failures restore those files automatically. A manual
+restore overwrites later edits to all four files, saves a fresh backup first
+and leaves activation to you. For a failure **after activation**, use the
+[system rollback instructions](#rebuilding-this-machine). Nix profiles have
+their own generation histories.
 
 ## Rebuilding this machine
 
@@ -264,32 +317,11 @@ isn't enabled yet at the NixOS level - see roadmap.
 
 ### Package freshness
 
-The base system tracks `nixos-25.11` (stable): frozen at release, only
-security/critical-bug backports, and even that only moves when someone runs
-`nix flake update` - a flake input pinned to a branch name still resolves to
-one exact commit in `flake.lock` until it's explicitly bumped. Neither
-`nix develop` nor `nixos-rebuild switch` ever silently pulls anything newer
-on their own.
-
-For packages that ship new releases often enough that waiting for `nixos-
-25.11` (or even remembering to bump its pin regularly) means running
-noticeably stale versions, `flake.nix` also has `nixpkgs-unstable` (the
-rolling channel) as `pkgsUnstable`, used opt-in per package rather than for
-the whole system:
-
-```nix
-] ++ (with pkgsUnstable; [
-  ollama
-  opencode
-]) ++ gpuPackages;
-```
-
-This is how `ollama`/`opencode` are sourced in the `ai` devShell. The
-pattern - `pkgsUnstable.<package>` instead of `pkgs.<package>` wherever it's
-referenced - extends to any other package, in any devShell or NixOS module,
-without touching the stable base. To actually move `pkgsUnstable` forward:
-`nix flake lock --update-input nixpkgs-unstable`, commit, rebuild/re-enter
-the shell.
+The system follows `nixos-unstable` through the `nixpkgs` input. Selected
+packages use the separate `nixpkgs-unstable` input via `pkgsUnstable`.
+Both channels move independently. [`flake.lock`](flake.lock) records their
+exact revisions. See [Updating this machine](#updating-this-machine) for
+the difference between selected application updates and a full refresh.
 
 ## Matrix theme
 
@@ -309,9 +341,9 @@ Green-on-black, applied consistently rather than in just one place:
   (not on by default outside GNOME).
 - **Wallpaper**: `home/wallpapers/matrix.png`, a generated green code-rain
   image, set via `hyprpaper` (`home/hypr/hyprpaper.conf`,
-  `exec-once = hyprpaper` in `hyprland.conf`).
+  the `hyprland.start` handler in `hyprland.lua`).
 - **Window borders**: `col.active_border`/`col.inactive_border` in
-  `hyprland.conf`'s `general {}` block.
+  the `general.col` table in `hyprland.lua`.
 - **Waybar**: `home/waybar/style.css` - dark translucent bar, green
   borders/text, glowing active workspace.
 - **Wofi** (`SUPER+D` launcher): `home/wofi/{config,style.css}` - was running
@@ -321,6 +353,50 @@ Green-on-black, applied consistently rather than in just one place:
   Plymouth enabled with a plain dark built-in theme. A real animated
   code-rain boot splash would need a hand-built Plymouth theme (script +
   frame assets) - out of scope for now, tracked in the roadmap.
+
+## Desktop recovery
+
+### Hyprland opens with default settings
+
+On this machine Hyprland 0.57.2 generated a default Lua file while the old
+`hyprland.conf` was still present. Home Manager now installs
+[`hyprland.lua`](home/hypr/hyprland.lua) for both hosts. It reads the layout
+saved by nwg-displays in `~/.config/hypr/monitors.conf` on reload.
+
+Run these checks inside the graphical session.
+
+```sh
+readlink -f ~/.config/hypr/hyprland.lua
+Hyprland --verify-config -c "$HOME/.config/hypr/hyprland.lua"
+hyprctl configerrors
+hyprctl monitors
+hyprctl getoption input:kb_layout
+```
+
+Check for `latam` and the expected monitor rotation. A valid default file can
+pass syntax checks, so also verify the file path and your shortcuts.
+
+### ReGreet freezes or displays a distorted login screen
+
+Press Ctrl+Alt+F2 to open a text console and sign in. Inspect the current boot
+and the latest ReGreet messages before changing anything.
+
+```sh
+journalctl -b -u greetd --no-pager
+journalctl -b -t systemd-coredump --no-pager | grep -A8 'Stack trace of thread'
+tail -n 30 /var/log/regreet/log
+```
+
+Two separate failures were confirmed on the desktop. The clock panicked on
+a stray percent sign. Its corrected format is `%A, %d %B %H:%M`. GTK 4.24.1
+also crashed in `gdk_vulkan_context_begin_frame`. The [ReGreet module](modules/desktop/regreet.nix)
+sets `GSK_RENDERER=cairo` and `GDK_DISABLE=vulkan` for ReGreet alone.
+Hyprland and applications keep their normal GPU settings. The login screen
+runs under Sway with a Latin American keyboard layout.
+
+If you need to restart `greetd`, save your work and sign out of graphical
+sessions first. Running `sudo systemctl restart greetd` can terminate them.
+Return to the login screen with Ctrl+Alt+F1.
 
 ## Hyprland keybindings
 
@@ -332,8 +408,11 @@ i3-inspired, not a full port:
   reposition a window was dragging it with the mouse).
 - `SUPER + D` - app launcher (wofi, Matrix-themed).
 - `SUPER + .` - HyprEmoji picker.
-- `SUPER + R` - force a `hyprctl reload` (nwg-displays' monitor writes don't
-  always trigger Hyprland's file watcher on their own).
+- `SUPER + Enter` opens Alacritty. `SUPER + W` opens Nemo.
+- `SUPER + Q` closes the active window. `SUPER + F` toggles fullscreen.
+- `SUPER + R` enters resize mode. Use arrows or H/J/K/L, then Escape or Enter.
+- `SUPER + SHIFT + R` reloads Hyprland and signals Waybar to reload.
+  Use this after saving a new monitor layout.
 
 **Known-broken, do not re-add without checking first**: `SUPER + TAB` was
 briefly bound to a `hyprexpo` window-overview plugin
@@ -348,7 +427,7 @@ pinning a matching hyprexpo/Hyprland pair by hand.
 
 ## Remote access & casting
 
-- **VNC**: `wayvnc` (server, autostarted via `hyprland.conf`'s `exec-once`;
+- **VNC**: `wayvnc` (server, autostarted by the `hyprland.start` handler in `hyprland.lua`;
   no password configured - fine on a trusted LAN, set one in
   `~/.config/wayvnc/config` before exposing it further) and `tigervnc`
   (`vncviewer`, for connecting *out* to other VNC servers).
@@ -398,7 +477,7 @@ the migration, per a preserve-behavior-first policy:
       `home/`, and a personal Neovim config from `nvim/`
 - [x] sops-nix encrypted secrets pipeline (scaffolded, one demo value)
 - [x] `ai` / `developer` / `pentest` / `sdr` devShells
-- [x] `monitors.conf` now sourced from `hyprland.conf` (nwg-displays layout
+- [x] `monitors.conf` read by `hyprland.lua` (nwg-displays layout
       actually applies)
 - [x] `laptop` host (Victus 15-fa1xxx, Intel + NVIDIA RTX 2050 hybrid
       graphics) - reuses `modules/core`/`modules/desktop` as-is; its own

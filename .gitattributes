@@ -1,2 +1,4 @@
 *.nix text eol=lf
 flake.lock text eol=lf
+/actualizar text eol=lf
+/home/hypr/hyprland.lua text eol=lf

@@ -1,6 +1,79 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
+
+usage() {
+  cat <<'HELP'
+./actualizar [--todo | --comprobar | --restaurar ID] [--host desktop|laptop]
+             [--aplicar [--perfiles]]
+Sin opciones actualiza entradas de aplicaciones y construye sin activar.
+--todo        Incluye Nixpkgs, Home Manager, Orca, CBM e HyprEmoji.
+--comprobar   Construye con los archivos actuales sin actualizarlos.
+--restaurar   Recupera los archivos del respaldo indicado y los valida.
+--aplicar     Activa la configuración construida con sudo.
+--perfiles    Actualiza también el perfil personal y Orca del perfil global.
+--host        Selecciona el equipo (desktop por defecto).
+HELP
+}
+
+host=desktop
+mode=apps
+apply=false
+profiles=false
+restore=
+while (($#)); do
+  case $1 in
+    --help|-h) usage; exit 0 ;;
+    --host) host=${2:?Falta el equipo}; shift ;;
+    --aplicar) apply=true ;;
+    --perfiles) profiles=true ;;
+    --todo|--comprobar|--restaurar)
+      [[ $mode == apps ]] || { usage >&2; exit 2; }
+      mode=$1
+      if [[ $mode == --restaurar ]]; then
+        restore=${2:?Falta el ID del respaldo}
+        shift
+      fi ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  shift
+done
+[[ $host == desktop || $host == laptop ]] || { usage >&2; exit 2; }
+if $profiles && ! $apply; then usage >&2; exit 2; fi
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-config/actualizar"
+mkdir -p "$state"
+exec 9>"$state/lock"
+flock -n 9 || { echo "Ya hay una actualización en curso." >&2; exit 1; }
+files=(flake.nix flake.lock modules/desktop/hypremoji/{package.nix,Cargo.lock})
+recover() {
+  local file
+  for file in "${files[@]}"; do
+    cp -- "$1/$file" "$file"
+  done
+}
+
+if [[ $mode != --comprobar ]]; then
+  if [[ $mode == --restaurar ]]; then
+    [[ $restore =~ ^[0-9]{8}-[0-9]{6}-[a-zA-Z0-9]{6}$ ]] || exit 2
+    for file in "${files[@]}"; do
+      [[ -f $state/$restore/$file ]] || { echo "Respaldo incompleto o inexistente" >&2; exit 2; }
+    done
+  fi
+  backup=$(mktemp -d "$state/$(date +%Y%m%d-%H%M%S)-XXXXXX")
+  cp --parents -- "${files[@]}" "$backup"
+  echo "Respaldo en $backup"
+  echo "Para recuperar los archivos ejecuta ./actualizar --restaurar ${backup##*/} --host $host"
+  trap 'echo "Validación incompleta. Recuperando $backup" >&2; recover "$backup"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+fi
+
+case $mode in
+  apps)
+    nix flake update antigravity-nix claude-code comfyui-nix nvimConfig omdrop-owl sone windscribe ;;
+  --restaurar) recover "$state/$restore" ;;
+  --todo)
 # Resolve release assets before evaluating the flake. Nix verifies their hashes.
 nix shell github:NixOS/nixpkgs/nixos-unstable#python3 -c python3 - <<'PY'
 import base64, json, re, subprocess, urllib.request
@@ -46,8 +119,23 @@ if old != emoji:
     lock.write_text(lock.read_text().replace(f'name = "hypremoji"\nversion = "{old}"', f'name = "hypremoji"\nversion = "{emoji}"'))
 path.write_text(text)
 PY
-nix flake update
-nix build .#nixosConfigurations.desktop.config.system.build.toplevel .#orca --no-link
-nix profile upgrade --all
-sudo nixos-rebuild switch --flake .#desktop
-sudo nix profile upgrade --profile /nix/var/nix/profiles/default orca
+    nix flake update ;;
+esac
+
+system=$(nix build --no-update-lock-file --no-link --print-out-paths \
+  ".#nixosConfigurations.$host.config.system.build.toplevel")
+if [[ $mode == --todo ]] || $profiles; then
+  nix build --no-update-lock-file --no-link .#orca
+fi
+"$system/sw/bin/Hyprland" --verify-config -c "$PWD/home/hypr/hyprland.lua"
+nix store diff-closures /run/current-system "$system"
+trap - EXIT INT TERM
+if $apply; then
+  sudo nixos-rebuild switch --flake ".#$host" --no-update-lock-file
+  if $profiles; then
+    nix profile upgrade --all
+    sudo nix profile upgrade --profile /nix/var/nix/profiles/default orca
+  fi
+else
+  echo "Construcción verificada. Para activar ejecuta ./actualizar --comprobar --aplicar --host $host"
+fi

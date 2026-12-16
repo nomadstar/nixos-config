@@ -32,7 +32,9 @@ let
   '';
 
   greetdSwayConfig = pkgs.writeText "greetd-sway-config" ''
-    exec "${greetdSwaySetupOutput}; ${lib.getExe config.services.displayManager.regreet.package}; swaymsg exit"
+    input type:keyboard xkb_layout latam
+    # GTK 4.24.1 crashes in gdk_vulkan_context_begin_frame on this GPU.
+    exec "${greetdSwaySetupOutput}; GSK_RENDERER=cairo GDK_DISABLE=vulkan ${lib.getExe config.services.displayManager.regreet.package}; ${lib.getExe' pkgs.sway "swaymsg"} exit"
   '';
 in
 {
@@ -67,7 +69,7 @@ in
       appearance = {
         greeting_msg = "Welcome you wonderful person!";
       };
-      widget.clock = { format = "%A, %d %B % %H:%M"; };
+      widget.clock = { format = "%A, %d %B %H:%M"; };
       background = {
         path = "${../../home/wallpapers/matrix.png}";
         fit = "Cover";
