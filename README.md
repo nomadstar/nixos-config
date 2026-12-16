@@ -169,7 +169,7 @@ to every command.** Its terminal reminder already includes that flag.
 | Command | What it does |
 | --- | --- |
 | `~/nixos-config/actualizar` | Refresh selected application inputs and validate the build. |
-| `~/nixos-config/actualizar --todo` | Update all inputs in this flake and refresh Orca, codebase-memory-mcp and HyprEmoji releases. |
+| `~/nixos-config/actualizar --todo` | Update all inputs in this flake and refresh Orca, SONE, codebase-memory-mcp and HyprEmoji releases. |
 | `~/nixos-config/actualizar --comprobar` | Validate the current checkout without updating dependencies. |
 | `~/nixos-config/actualizar --comprobar --aplicar` | Rebuild the reviewed checkout and activate it with sudo. |
 | `~/nixos-config/actualizar --restaurar ID` | Restore a backup by its printed ID and validate it. |
@@ -178,7 +178,7 @@ to every command.** Its terminal reminder already includes that flag.
 
 Start with the first command for routine updates. It refreshes
 `antigravity-nix`, `claude-code`, `comfyui-nix`, `nvimConfig`, `omdrop-owl`,
-`sone` and `windscribe`. Both Nixpkgs inputs and Home Manager stay locked.
+and `windscribe`. Both Nixpkgs inputs and Home Manager stay locked.
 Use `--todo` periodically for system and security updates, including Hyprland,
 GTK and ReGreet. It runs `nix flake update` in this repository only.
 

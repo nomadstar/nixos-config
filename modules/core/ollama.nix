@@ -3,9 +3,11 @@
 let
   gpuBackend = config.hardwareProfile.gpu.computeBackend; # "rocm" on desktop, "cuda" on laptop
   allowedBackends = [ "rocm" "cuda" "intel" ];
+  rocmPackage = pkgs.callPackage ./ollama-bin.nix { rocm = true; };
+  cudaPackage = pkgs.callPackage ./ollama-bin.nix { };
   acceleratedPackages = [
-    pkgs.ollama-rocm
-    pkgs.ollama-cuda
+    rocmPackage
+    cudaPackage
     pkgs.ollama-vulkan
   ];
 
@@ -87,7 +89,7 @@ in
     }
     {
       assertion = builtins.elem config.services.ollama.package acceleratedPackages;
-      message = "services.ollama.package must be an accelerated GPU/NPU build (ollama-rocm, ollama-cuda, or ollama-vulkan); CPU-only execution is forbidden.";
+      message = "services.ollama.package must be an accelerated GPU/NPU build (ollama-rocm-bin, ollama-cuda-bin, or ollama-vulkan); CPU-only execution is forbidden.";
     }
     {
       assertion = (config.services.ollama.environmentVariables.OLLAMA_LLM_LIBRARY or "") != "cpu";
@@ -105,15 +107,15 @@ in
     };
 
     # Dynamically select GPU/NPU accelerated package based on host computeBackend:
-    # desktop (AMD) -> pkgs.ollama-rocm
-    # laptop (NVIDIA) -> pkgs.ollama-cuda
+    # desktop (AMD) -> rocmPackage
+    # laptop (NVIDIA) -> cudaPackage
     # intel (GPU/NPU) -> pkgs.ollama-vulkan
     # CPU-only fallback is forbidden and rejected by assertions above.
     package = lib.mkDefault (
       if gpuBackend == "rocm" then
-        pkgs.ollama-rocm
+        rocmPackage
       else if gpuBackend == "cuda" then
-        pkgs.ollama-cuda
+        cudaPackage
       else if gpuBackend == "intel" then
         pkgs.ollama-vulkan
       else

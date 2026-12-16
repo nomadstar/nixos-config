@@ -15,6 +15,13 @@
   ];
 
   networking.hostName = "nanixos";
+
+  # Keep desktop services alive during memory-intensive builds.
+  zramSwap.enable = true;
+  nix.settings = {
+    max-jobs = 2;
+    cores = 4;
+  };
   time.timeZone = "America/Santiago";
 
   # This laptop dual-boots Windows (nvme0n1p3 - confirmed via lsblk as the

@@ -1,16 +1,8 @@
 { config, lib, pkgs, codebaseMemoryMcp, ... }:
 
 {
-  # Persistent, system-wide install - not a devShell throwaway. Built from
-  # source by Nix (see the codebase-memory-mcp flake input in flake.nix,
-  # which pulls in upstream's own flake.nix: pure C11 + vendored
-  # tree-sitter grammars, no prebuilt-binary trust needed). Nix owns this
-  # binary's version; `codebase-memory-mcp update`/`install`/`uninstall`
-  # are never run anywhere in this repo - those are upstream's own
-  # commands, and `install`/`update` in particular auto-detect and rewrite
-  # up to 43 different coding agents' config files (~/.claude.json,
-  # .cursor/mcp.json, .gemini/settings.json, ...). `nix flake update` is
-  # the only thing that bumps this tool's version here.
+  # The portable upstream binary is pinned by hash in flake.nix.
+  # Update it with actualizar --todo to preserve agent registrations.
   environment.systemPackages = [ codebaseMemoryMcp ];
 
   # Index/database storage explicitly outside /nix/store (immutable, and

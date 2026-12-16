@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Evita mezclar las bibliotecas de una devShell con las de Nix y sudo.
+unset LD_LIBRARY_PATH
 cd "$(dirname "$(realpath "$0")")"
 
 usage() {
@@ -7,7 +9,7 @@ usage() {
 ./actualizar [--todo | --comprobar | --restaurar ID] [--host desktop|laptop]
              [--aplicar [--perfiles]]
 Sin opciones actualiza entradas de aplicaciones y construye sin activar.
---todo        Incluye Nixpkgs, Home Manager, Orca, CBM e HyprEmoji.
+--todo        Incluye Nixpkgs, Home Manager, Orca, SONE, CBM e HyprEmoji.
 --comprobar   Construye con los archivos actuales sin actualizarlos.
 --restaurar   Recupera los archivos del respaldo indicado y los valida.
 --aplicar     Activa la configuración construida con sudo.
@@ -71,7 +73,7 @@ fi
 
 case $mode in
   apps)
-    nix flake update antigravity-nix claude-code comfyui-nix nvimConfig omdrop-owl sone windscribe ;;
+    nix flake update antigravity-nix claude-code comfyui-nix nvimConfig omdrop-owl windscribe ;;
   --restaurar) recover "$state/$restore" ;;
   --todo)
 # Resolve release assets before evaluating the flake. Nix verifies their hashes.
@@ -88,7 +90,15 @@ def release(repo):
     return version, data["assets"]
 
 orca, assets = release("stablyai/orca")
-cbm, _ = release("DeusData/codebase-memory-mcp")
+def binary(repo, filename):
+    version, assets = release(repo)
+    digest = next(a["digest"] for a in assets if a["name"] == filename.format(version))
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise ValueError(digest)
+    return version, digest[7:]
+
+cbm, cbm_hash = binary("DeusData/codebase-memory-mcp", "codebase-memory-mcp-linux-amd64-portable.tar.gz")
+sone, sone_hash = binary("lullabyX/sone", "SONE_{}_amd64.deb")
 digest = next(a["digest"] for a in assets if a["name"] == "orca-linux.AppImage")
 if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
     raise ValueError(digest)
@@ -98,7 +108,9 @@ text = path.read_text()
 for pattern, value in [
     (r'(pname = "orca";\s+version = ")[^"]+', orca),
     (r'(orca-linux.AppImage";\s+hash = ")[^"]+', sri),
-    (r'(github:DeusData/codebase-memory-mcp/v)[^"]+', cbm),
+    (r'(codebase-memory-mcp-linux-amd64-portable.tar.gz";\s+sha256 = ")[^"]+', cbm_hash),
+    (r'(pname = "sone";\s+version = ")[^"]+', sone),
+    (r'(_amd64.deb";\s+sha256 = ")[^"]+', sone_hash),
     (r'(pname = "codebase-memory-mcp";\s+version = ")[^"]+', cbm),
 ]:
     text, count = re.subn(pattern, lambda m: m[1] + value, text)

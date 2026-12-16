@@ -45,6 +45,7 @@
   # Wayland-native cursor Hyprland itself draws is set via `env =` in
   # hyprland.conf instead, since that's what wlroots actually reads.
   home.pointerCursor = {
+    enable = true;
     package = pkgs.matrix-cursors;
     name = "matrix-cursors";
     size = 32;

@@ -31,20 +31,6 @@
     # Pinned with allowUnfree already configured in its own flake.
     antigravity-nix.url = "github:jacopone/antigravity-nix";
 
-    # codebase-memory-mcp: MCP code-intelligence server (see codebaseMemoryMcp
-    # below, modules/core/codebase-memory-mcp.nix, and repo-root .mcp.json).
-    # Pinned to a release tag. `flake = false` to build from source with UI.
-    codebase-memory-mcp = {
-      url = "github:DeusData/codebase-memory-mcp/v0.13.0";
-      flake = false;
-    };
-
-    # SONE: native Linux client for TIDAL (lossless, bit-perfect streaming).
-    sone = {
-      url = "github:lullabyX/sone";
-      flake = false;
-    };
-
     # Reproducible ComfyUI runtime. Keep its nixpkgs pin independent: the
     # upstream flake packages ComfyUI together with matching PyTorch/ROCm
     # wheels, which can move faster than this system nixpkgs.
@@ -77,8 +63,6 @@
       sops-nix,
       claude-code,
       antigravity-nix,
-      codebase-memory-mcp,
-      sone,
       comfyui-nix,
       windscribe,
       omdrop-owl,
@@ -98,11 +82,6 @@
 
       # Deliberately bleeding-edge package set for fast-moving tools
       pkgsUnstable = nixpkgs-unstable.legacyPackages.${system};
-
-      pkgsUnstableUnfree = import nixpkgs-unstable {
-        inherit system;
-        config.allowUnfree = true;
-      };
 
       copilotPkg = (import nixpkgs-unstable {
         inherit system;
@@ -130,71 +109,39 @@
         };
       };
 
-      # codebase-memory-mcp: built from source with graph UI embedded
-      # (`make -f Makefile.cbm cbm-with-ui`).
-      codebaseMemoryMcp = pkgs.stdenv.mkDerivation {
+      codebaseMemoryMcp = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
         pname = "codebase-memory-mcp";
         version = "0.13.0";
-        src = codebase-memory-mcp;
+        src = pkgs.fetchurl {
+          url = "https://github.com/DeusData/codebase-memory-mcp/releases/download/v${finalAttrs.version}/codebase-memory-mcp-linux-amd64-portable.tar.gz";
+          sha256 = "1d5faa15a19db9237fc5ccba5820f9c8c097b9e5001e28e99df7af98614c7681";
+        };
+        sourceRoot = ".";
+        installPhase = "install -Dm755 codebase-memory-mcp $out/bin/codebase-memory-mcp";
+        meta.mainProgram = "codebase-memory-mcp";
+        meta.platforms = [ "x86_64-linux" ];
+      });
 
-        nativeBuildInputs = [
-          pkgs.gnumake
-          pkgs.nodejs
-          pkgs.npmHooks.npmConfigHook
+      sonePkg = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
+        pname = "sone";
+        version = "0.23.0";
+        src = pkgs.fetchurl {
+          url = "https://github.com/lullabyX/sone/releases/download/v${finalAttrs.version}/SONE_${finalAttrs.version}_amd64.deb";
+          sha256 = "de96f2da70e502e06bf6d8cfe366963f452e9ce5f2b836a1167abf7d707c25d0";
+        };
+        nativeBuildInputs = with pkgs; [ dpkg autoPatchelfHook wrapGAppsHook3 ];
+        buildInputs = with pkgs; [
+          openssl alsa-lib gtk3 gdk-pixbuf cairo glib dbus webkitgtk_4_1 libsoup_3
+          gst_all_1.gstreamer gst_all_1.gst-plugins-base gst_all_1.gst-plugins-good
+          stdenv.cc.cc.lib
         ];
-        buildInputs = [ pkgs.zlib ];
-
-        npmRoot = "graph-ui";
-        env.ONNXRUNTIME_NODE_INSTALL = "skip";
-        npmDeps = pkgs.fetchNpmDeps {
-          name = "codebase-memory-mcp-graph-ui-npm-deps";
-          src = "${codebase-memory-mcp}/graph-ui";
-          hash = "sha256-xTTcRqodgxO3lB7NhxEkQTfHxNbvg5yBGuo7nPO3HlE=";
-        };
-
-        buildPhase = ''
-          runHook preBuild
-
-          ( cd graph-ui
-            npm ci
-            # npm's own .bin shims use `#!/usr/bin/env node`, which doesn't
-            # resolve on NixOS (/usr/bin/env doesn't exist)
-            patchShebangs node_modules
-            npm run build
-          )
-
-          bash scripts/embed-frontend.sh graph-ui/dist build/c/embedded
-          make -j$NIX_BUILD_CORES -f Makefile.cbm -o frontend -o embed cbm-with-ui
-
-          runHook postBuild
-        '';
-
+        dontUnpack = true;
         installPhase = ''
-          install -Dm755 build/c/codebase-memory-mcp $out/bin/codebase-memory-mcp
+          dpkg-deb -x "$src" unpacked
+          mv unpacked/usr "$out"
         '';
-
-        meta = {
-          description = "MCP server that builds and queries a semantic graph of your codebase, with the graph UI embedded";
-          homepage = "https://github.com/DeusData/codebase-memory-mcp";
-          license = pkgs.lib.licenses.mit;
-          mainProgram = "codebase-memory-mcp";
-          platforms = [ "x86_64-linux" ];
-        };
-      };
-
-      # SONE: native Linux client for TIDAL (lossless, bit-perfect).
-      # Built from source with nixpkgs-unstable (for pnpm_11 / cargo-tauri /
-      # webkitgtk_4_1). Upstream package.nix has a stale pnpmDeps hash in
-      # the latest commit, overridden here with the valid fixed-output hash.
-      sonePkg = (pkgsUnstable.callPackage "${sone}/nix/package.nix" { src = sone; }).overrideAttrs (_old: {
-        pnpmDeps = pkgsUnstable.fetchPnpmDeps {
-          pname = "sone";
-          version = (builtins.fromJSON (builtins.readFile "${sone}/src-tauri/tauri.conf.json")).version;
-          src = sone;
-          pnpm = pkgsUnstable.pnpm_11;
-          fetcherVersion = 4;
-          hash = "sha256-zaX+fsEWaNmgL2Ib3LG5+k2AYbJO/QexXnOtQeHaCDk=";
-        };
+        meta.mainProgram = "sone";
+        meta.platforms = [ "x86_64-linux" ];
       });
 
       # cvbrowser: Shared browser-automation endpoint for AI coding agents
@@ -358,9 +305,9 @@
         let
           ollamaPkg =
             if gpu == "amd" then
-              pkgsUnstable.ollama-rocm
+              pkgsUnfree.callPackage ./modules/core/ollama-bin.nix { rocm = true; }
             else if gpu == "nvidia" then
-              pkgsUnstableUnfree.ollama-cuda
+              pkgsUnfree.callPackage ./modules/core/ollama-bin.nix { }
             else if gpu == "intel" then
               pkgsUnstable.ollama-vulkan
             else
@@ -403,9 +350,6 @@
             ])
             ++ [
               ollamaPkg
-              # nixpkgs-unstable's opencode 2.2.5 expression currently has a
-              # stale fixed-output hash for its canonicalized node_modules.
-              # Keep the package while correcting only that dependency hash.
               pkgsUnstable.opencode
               pkgsUnstable.codex
               # Hermes manages its own Python runtime and updates in ~/.hermes.
@@ -548,9 +492,7 @@
             # with both baked into its site-packages instead.
             pythonWithScapyScrapy = pkgs.python3.withPackages (ps: [
               ps.scapy
-              (ps.scrapy.overridePythonAttrs (_: {
-                doCheck = false;
-              }))
+              ps.scrapy
             ]);
 
             patator = pkgs.python3Packages.buildPythonApplication {
@@ -789,26 +731,14 @@
 
         # LaTeX editing/compiling, plus the Python (Jinja2/PyYAML) toolchain
         # that data-driven LaTeX generators (e.g. CVmaker's scripts/build.py)
-        # need to render templates before compiling. texlive.combine here
-        # instead of a plain `texlive.combined.scheme-*` package: scheme-full
-        # is a multi-GB download, and scheme-medium alone turned out to be
-        # missing titlesec and enumitem (both in collection-latexextra, not
-        # pulled in by scheme-medium - confirmed by an actual failed compile:
-        # scheme-medium alone still 404'd on enumitem.sty) plus Spanish
-        # hyphenation patterns (collection-langspanish) - all used by
-        # CVmaker's templates (\usepackage{titlesec}, \usepackage{enumitem},
-        # \usepackage[spanish]{babel}). Combining scheme-medium with just
-        # those keeps the closure far smaller than scheme-full while still
-        # covering every package currently `\usepackage`'d anywhere in that
-        # repo (fontenc/inputenc/geometry/hyperref/babel are already in
-        # scheme-medium). Add more collections/packages here if a future
-        # template pulls in something outside this set.
+        # need to render templates before compiling. CVmaker also uses
+        # titlesec, enumitem and Spanish hyphenation patterns.
         latexedit = pkgs.mkShell {
           name = "latexedit-devshell";
           packages = with pkgs; [
-            (texlive.combine {
-              inherit (texlive) scheme-medium latexmk titlesec enumitem collection-langspanish;
-            })
+            (texliveMedium.withPackages (ps: with ps; [
+              latexmk titlesec enumitem collection-langspanish
+            ]))
             texlivePackages.chktex
             python3
             python3Packages.pip

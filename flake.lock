@@ -6,11 +6,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1797318906,
-        "narHash": "sha256-7nf30iDbfG5ze83y+HISV4TOUqplBrdsqhendr4GIz8=",
+        "lastModified": 1797405142,
+        "narHash": "sha256-ysEYT/CWmQyf1ZLxyQKXWuSBkePFzxqqKOoi+5dVxFw=",
         "owner": "jacopone",
         "repo": "antigravity-nix",
-        "rev": "96f41520806a8032ee290ad4fecc20b63d389c2b",
+        "rev": "56467e76b024514d9f8c2f36aaceeb24d86a551d",
         "type": "github"
       },
       "original": {
@@ -24,33 +24,16 @@
         "nixpkgs": "nixpkgs_2"
       },
       "locked": {
-        "lastModified": 1797357672,
-        "narHash": "sha256-D0j8gRFphBqeCZcM0/fRmT02jP11fgo0SQFSeLYcisc=",
+        "lastModified": 1797436856,
+        "narHash": "sha256-TC5Tku1laHq8TKFfP1ITOW9u7ie+GcdewPA8kVAg+Aw=",
         "owner": "ryoppippi",
         "repo": "nix-claude-code",
-        "rev": "e3cc2d6d271027eda5c72b36fd24b775e39dfaf9",
+        "rev": "701e861ee036dfd38c56a330e7c5bd262441003d",
         "type": "github"
       },
       "original": {
         "owner": "ryoppippi",
         "repo": "nix-claude-code",
-        "type": "github"
-      }
-    },
-    "codebase-memory-mcp": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1796836068,
-        "narHash": "sha256-6CSD2sSnqUklUjlt4/u3oY30Dlm+H9P3w+xPY7FIiZQ=",
-        "owner": "DeusData",
-        "repo": "codebase-memory-mcp",
-        "rev": "297cc707df4ec53f54e3abfe4e73713f545602a4",
-        "type": "github"
-      },
-      "original": {
-        "owner": "DeusData",
-        "ref": "v0.13.0",
-        "repo": "codebase-memory-mcp",
         "type": "github"
       }
     },
@@ -116,11 +99,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797372053,
-        "narHash": "sha256-SnH10KmTFiuQ/Tih/PLlodIQgxmX3IPPQ4m3S61WWPA=",
+        "lastModified": 1797414674,
+        "narHash": "sha256-thQ5ByiHf5zinfMJowaRq2KdJ9BIi/bqYUQ6l2/ZwkY=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "14c7e02fed7854dc7b5deb2c146e0baa529cbc77",
+        "rev": "e101d9a9c6366e12006d2e540d8491b6396fe568",
         "type": "github"
       },
       "original": {
@@ -163,11 +146,11 @@
     },
     "nixpkgs-unstable": {
       "locked": {
-        "lastModified": 1797256537,
-        "narHash": "sha256-QIzgOLs/p0uKpRZtU7d/7knPZcySQOLh6c7C5qun2bg=",
+        "lastModified": 1797314405,
+        "narHash": "sha256-2VVwU8LVi3pCaTKz7EF8w75z/H5ATOS0bn8xeiRgv70=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "898d20eb25585b8c1943adfe41b3da52a14f4575",
+        "rev": "082643466abda56ec087bdb1279e1e1777d9c5ca",
         "type": "github"
       },
       "original": {
@@ -211,11 +194,11 @@
     },
     "nixpkgs_4": {
       "locked": {
-        "lastModified": 1797189117,
-        "narHash": "sha256-vrZ57D6py3H5lm1PIVOoIsn2MKetRMkXCz/YKuyb19A=",
+        "lastModified": 1797333387,
+        "narHash": "sha256-9v7b6pvlx1WyNgmmyRbquy/NZUev21epOQBK3x6jFUM=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "39b5f66b5e5b20ccd09f8bb68dfb44126068fe94",
+        "rev": "0e38b80e89954d74990f056730ca713b6d95cdd6",
         "type": "github"
       },
       "original": {
@@ -265,32 +248,14 @@
       "inputs": {
         "antigravity-nix": "antigravity-nix",
         "claude-code": "claude-code",
-        "codebase-memory-mcp": "codebase-memory-mcp",
         "comfyui-nix": "comfyui-nix",
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs_4",
         "nixpkgs-unstable": "nixpkgs-unstable",
         "nvimConfig": "nvimConfig",
         "omdrop-owl": "omdrop-owl",
-        "sone": "sone",
         "sops-nix": "sops-nix",
         "windscribe": "windscribe"
-      }
-    },
-    "sone": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1797174020,
-        "narHash": "sha256-WrQVs0RilyIEUlakmsGnsODbFDRf0jgImRyy1MPLAJ0=",
-        "owner": "lullabyX",
-        "repo": "sone",
-        "rev": "ba89c24eaff7d409a066ed3db9105fc6fc20e05e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "lullabyX",
-        "repo": "sone",
-        "type": "github"
       }
     },
     "sops-nix": {
