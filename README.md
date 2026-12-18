@@ -169,7 +169,7 @@ to every command.** Its terminal reminder already includes that flag.
 | Command | What it does |
 | --- | --- |
 | `~/nixos-config/actualizar` | Refresh selected application inputs and validate the build. |
-| `~/nixos-config/actualizar --todo` | Update all inputs in this flake and refresh Orca, SONE, codebase-memory-mcp and HyprEmoji releases. |
+| `~/nixos-config/actualizar --todo` | Refresh all flake inputs and pinned releases, then build every devShell and the selected host. |
 | `~/nixos-config/actualizar --comprobar` | Validate the current checkout without updating dependencies. |
 | `~/nixos-config/actualizar --comprobar --aplicar` | Rebuild the reviewed checkout and activate it with sudo. |
 | `~/nixos-config/actualizar --restaurar ID` | Restore a backup by its printed ID and validate it. |
@@ -180,7 +180,28 @@ Start with the first command for routine updates. It refreshes
 `antigravity-nix`, `claude-code`, `comfyui-nix`, `nvimConfig`, `omdrop-owl`,
 and `windscribe`. Both Nixpkgs inputs and Home Manager stay locked.
 Use `--todo` periodically for system and security updates, including Hyprland,
-GTK and ReGreet. It runs `nix flake update` in this repository only.
+GTK and ReGreet. It refreshes Codex, both Ollama builds, Orca, SONE,
+codebase-memory-mcp and HyprEmoji, then runs `nix flake update --refresh`
+in this repository only. Independent project flakes keep their own lockfiles.
+
+**Full laptop update and review**
+
+```sh
+~/nixos-config/actualizar --host laptop --todo
+git -C ~/nixos-config diff
+```
+
+`--host` selects the NixOS system. On either host, `--todo` discovers and
+builds all outputs under `devShells.x86_64-linux`, including both GPU
+variants. Allow time and disk space for the first build. Nix builds the
+shell dependencies without running interactive shell hooks. Open a fresh
+shell to pick up the new binaries. For example, check the laptop CLI with
+`nix develop ~/nixos-config#ai-laptop --command codex --version`.
+
+After reviewing the diff, run
+`~/nixos-config/actualizar --host laptop --comprobar --aplicar` to activate
+the system. This step reuses the selected versions and skips the full
+devShell build. Follow any reboot instructions printed by the script.
 
 The [script](actualizar) builds NixOS, checks the Lua configuration with
 the candidate Hyprland binary and prints the package differences against
@@ -196,13 +217,15 @@ the user profile and Orca in the global profile. Run
 ### Recovering an update
 
 Before updating or restoring, the script backs up `flake.nix`, `flake.lock`,
-`modules/desktop/hypremoji/package.nix` and its adjacent `Cargo.lock`.
+`modules/core/ollama-bin.nix`, `modules/desktop/hypremoji/package.nix` and
+its adjacent `Cargo.lock`. Restoring a backup created before Ollama was
+included leaves the current Ollama package definition in place.
 Find the backup ID in the command output or list saved directories with
 `ls "${XDG_STATE_HOME:-$HOME/.local/state}/nixos-config/actualizar"`.
 
 Update and validation failures restore those files automatically. A manual
-restore overwrites later edits to all four files, saves a fresh backup first
-and leaves activation to you. For a failure **after activation**, use the
+restore first saves a fresh backup, then overwrites later edits to the
+files in the selected backup. Activation remains a separate step. For a failure **after activation**, use the
 [system rollback instructions](#rebuilding-this-machine). Nix profiles have
 their own generation histories.
 
@@ -253,14 +276,12 @@ target hardware - either reuse an existing one if the hardware matches, or run
 
 ## Optional devShells
 
-Tooling for specific domains (AI/local LLM work, GUI editors, pentesting,
-SDR) is **not** installed into the base system. Instead:
+Run these examples from `~/nixos-config`. Both AI shells include Codex,
+OpenCode, Claude Code, Antigravity CLI, Orca, Ollama and the Hermes launchers.
 
 ```sh
-nix develop .#ai         # python, .NET SDK, claude (Claude Code CLI), agy (Antigravity CLI),
-                          # ollama + opencode (from nixpkgs-unstable, see Package
-                          # freshness below), ROCm diagnostics (rocminfo, rocm-smi)
-nix develop .#ai-laptop  # same, with CUDA instead of ROCm (laptop's NVIDIA GPU)
+nix develop .#ai         # Desktop, AMD ROCm and GPU diagnostics
+nix develop .#ai-laptop  # Laptop, NVIDIA CUDA toolkit and nvcc
 nix develop .#developer  # .NET SDK + VS Code + Antigravity IDE - GUI editors, kept out of
                           # both the base system and the ai shell since they're
                           # heavy and only needed on demand
@@ -268,8 +289,46 @@ nix develop .#pentest    # nmap, wireshark, gobuster, hydra, sqlmap, netcat
 nix develop .#sdr        # rtl-sdr, gqrx, gnuradio
 ```
 
-These are throwaway shells - nothing they provide persists outside the shell,
-and none of it touches `environment.systemPackages`.
+Leaving a shell restores the previous environment. User data such as Hermes
+settings and models downloaded by the Ollama service persists across sessions.
+
+### Codex and Hermes
+
+`--todo` pins the official Codex Linux package and its SHA-256 hash in
+[flake.nix](flake.nix). The build checks that `codex --version` matches
+the pinned release. To check it without entering either AI shell, run
+`nix run ~/nixos-config#codex -- --version`.
+
+Hermes manages its own installation and updates. On each machine, the
+launcher looks for `~/.hermes/hermes-agent/.hermes/bin/hermes`, then
+`~/.hermes/hermes-agent/.venv/bin/hermes`, then `~/.local/bin/hermes`.
+If none exists, follow the [Hermes installation guide](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart).
+Run `hermes --version` and `hermes doctor` in the matching AI shell.
+
+Use `hermes` for the user's configured provider. Use `hermes-ollama` to
+start a chat through `http://127.0.0.1:11434/v1` for that session. The
+launcher passes through extra chat arguments and keeps the usual tools.
+It defaults to `qwen3.5:0.8b`. Check which models the local service has
+before pulling one.
+
+```sh
+systemctl is-active ollama
+ollama list
+ollama pull qwen3.5:0.8b  # Only needed if missing
+hermes-ollama
+```
+
+With Hermes installed and Ollama running, launch directly from any directory
+without loading the development toolchain.
+
+```sh
+nix run ~/nixos-config#hermes-ollama
+```
+
+To use another installed model, set `HERMES_OLLAMA_MODEL` to the exact
+name from `ollama list` for that invocation. The laptop's local Hermes
+configuration also selects Ollama for regular chats. Its settings and
+Orca integration live in `~/.hermes/config.yaml` and stay local to that host.
 
 ### Orca
 
@@ -285,35 +344,42 @@ nix develop .#ai
 orca
 ```
 
-The Linux desktop build is a single self-contained AppImage - no hosted web
-frontend, no machine brain and no fallback runtime: the desktop app drives the
-agents directly.
+**Checking unexpected project files.** In the affected worktree, run
+`git ls-files -- .gitignore .mcp.json` to identify tracked files and
+`git status --short --ignored -- .gitignore .mcp.json` to check local changes.
+This repository tracks both files. On 2026-12-18, importing an empty
+repository and creating an empty Orca worktree on the laptop produced
+neither file. The reported automatic generation remains unresolved.
+No automation was disabled.
 
 ### GPU compatibility
 
-The `ai` devShell is built by a small `mkAiShell { gpu }` helper in
-`flake.nix` with a fixed policy, applied per host: **NVIDIA -> CUDA, AMD ->
-ROCm, anything else -> no GPU packages added.** CUDA is unfree, so it's only
-allowed for the specific `pkgs` instance used to build the CUDA variant
-(`pkgsUnfree`) - same instance `.#developer`'s VS Code (also unfree) uses. The
-system-wide `pkgs` used for `nixosConfigurations` stays unfree-free except for
-two deliberate, explicit exceptions: `discord` and `wpsoffice` (see
-`modules/core/packages.nix`).
+| Host | AI shell | GPU | Ollama package |
+| --- | --- | --- | --- |
+| Laptop | `ai-laptop` | GeForce RTX 2050 | `ollama-cuda-bin` |
+| Desktop | `ai` | Radeon RX 9060 XT | `ollama-rocm-bin` |
 
-This desktop's GPU is an **AMD Radeon RX 9060 XT (Navi 44)** using the
-in-tree open-source `amdgpu` driver - confirmed via `lspci` - so
-`devShells.ai = mkAiShell { gpu = "amd"; }`, which adds `rocminfo` and
-`rocm-smi` (Ollama itself detects and uses ROCm automatically when present).
+The [NixOS service](modules/core/ollama.nix) selects the backend from the
+host hardware profile, checks for GPU devices and rejects CPU-only startup.
+It requests a context length of 65,536 tokens. The [package definition](modules/core/ollama-bin.nix)
+uses precompiled Linux binaries from Ollama and adapts their libraries for
+NixOS. The ROCm build also includes the upstream ROCm archive. The CUDA
+development toolkit in `ai-laptop` has separate build dependencies.
 
-The `laptop` host has an **NVIDIA GeForce RTX 2050 (Ampere, GA107)** -
-confirmed via `lspci` - alongside integrated Intel UHD graphics. Its shell is
-`devShells.ai-laptop = mkAiShell { gpu = "nvidia"; }`, pulling in
-`cudaPackages.cudatoolkit` and `cuda_nvcc` under `pkgsUnfree`. NVIDIA
-proprietary drivers / PRIME offload for the hybrid graphics setup aren't
-configured at the NixOS level yet - see roadmap.
+While a model is loaded, check the processor column, context and backend.
 
-System-wide GPU acceleration (`hardware.graphics.enable`, ROCm OpenCL ICDs)
-isn't enabled yet at the NixOS level - see roadmap.
+```sh
+ollama ps
+journalctl -u ollama -b --no-pager | grep -Ei 'inference compute|offloaded|flash.att|KV buffer'
+```
+
+**Laptop test on 2026-12-18.** Codex 0.179.0 ran in `ai-laptop`. Hermes
+1.0.7 reached Ollama 0.40.22 with `qwen3.5:0.8b`. Ollama reported 26/26
+layers on CUDA, 100% GPU placement and a 65,536-token context. Flash
+Attention activated automatically. The FP16 KV cache used 128 MiB.
+TurboQuant was not enabled. These measurements apply to that model and
+release. The desktop ROCm configuration was evaluated in Nix and still
+needs a hardware test.
 
 ### Package freshness
 
@@ -570,10 +636,10 @@ the migration, per a preserve-behavior-first policy:
       itself still needs `sops updatekeys` run from a machine that can
       already decrypt it (the desktop) before the laptop can actually read
       `example_secret`
-- [ ] NVIDIA proprietary driver / PRIME offload for the laptop's hybrid
-      graphics (currently unconfigured at the NixOS level)
-- [ ] System-level GPU acceleration (`hardware.graphics.enable`, ROCm OpenCL
-      ICDs for the desktop's AMD GPU) - currently only devShell-level
+- [x] Verify Hermes and Ollama inference on the laptop with CUDA
+- [ ] Verify Hermes and Ollama on the desktop with ROCm using the
+      [GPU checks](#gpu-compatibility)
+- [ ] Verify PRIME offload for laptop graphics and OpenCL on the desktop
 - [ ] `modules/security` (network security, reverse engineering) as an
       opt-in NixOS module, distinct from the ad-hoc `pentest`/`sdr` devShells
       above
