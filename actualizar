@@ -76,19 +76,39 @@ if [[ $mode != --comprobar ]]; then
   trap 'exit 143' TERM
 fi
 
+# Limita la credencial a las consultas de actualización.
+github_nix() (
+  token=$(gh auth token --hostname github.com 2>/dev/null) || token=
+  if [[ -n $token ]]; then
+    export NIX_CONFIG="${NIX_CONFIG-}"$'\n'"access-tokens = github.com=$token"
+  else
+    echo "Sin sesión de GitHub. Si se agota la cuota, ejecuta gh auth login." >&2
+  fi
+  nix "$@"
+)
+
 case $mode in
   apps)
-    nix flake update antigravity-nix claude-code comfyui-nix nvimConfig omdrop-owl windscribe ;;
+    github_nix flake update antigravity-nix claude-code comfyui-nix nvimConfig omdrop-owl windscribe ;;
   --restaurar) recover "$state/$restore" ;;
   --todo)
 # Resolve release assets before evaluating the flake. Nix verifies their hashes.
-nix shell github:NixOS/nixpkgs/nixos-unstable#python3 -c python3 - <<'PY'
-import base64, json, re, subprocess, urllib.request
+github_nix shell github:NixOS/nixpkgs/nixos-unstable#python3 -c python3 - <<'PY'
+import base64, json, re, shutil, subprocess, urllib.request
 from pathlib import Path
 
+token = subprocess.run(["gh", "auth", "token", "--hostname", "github.com"],
+                       capture_output=True, text=True).stdout.strip() if shutil.which("gh") else ""
+
+def github_api(path):
+    request = urllib.request.Request("https://api.github.com/" + path)
+    if token:
+        request.add_unredirected_header("Authorization", "Bearer " + token)
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)
+
 def release(repo, prefix="v"):
-    with urllib.request.urlopen(f"https://api.github.com/repos/{repo}/releases/latest", timeout=30) as response:
-        data = json.load(response)
+    data = github_api(f"repos/{repo}/releases/latest")
     version = data["tag_name"].removeprefix(prefix)
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError(data["tag_name"])
@@ -137,8 +157,7 @@ for pattern, value in [
     text, count = re.subn(pattern, lambda m: m[1] + value, text)
     if count != 1:
         raise ValueError(pattern)
-with urllib.request.urlopen("https://api.github.com/repos/Musagy/hypremoji/tags", timeout=30) as response:
-    versions = [t["name"][1:] for t in json.load(response) if re.fullmatch(r"v\d+\.\d+\.\d+", t["name"])]
+versions = [t["name"][1:] for t in github_api("repos/Musagy/hypremoji/tags") if re.fullmatch(r"v\d+\.\d+\.\d+", t["name"])]
 emoji = max(versions, key=lambda v: tuple(map(int, v.split("."))))
 folder = Path("modules/desktop/hypremoji")
 package, lock = folder / "package.nix", folder / "Cargo.lock"
@@ -152,7 +171,7 @@ if old != emoji:
     lock.write_text(lock.read_text().replace(f'name = "hypremoji"\nversion = "{old}"', f'name = "hypremoji"\nversion = "{emoji}"'))
 path.write_text(text)
 PY
-    nix flake update --refresh
+    github_nix flake update --refresh
     shells=$(nix eval --no-update-lock-file --raw .#devShells.x86_64-linux \
       --apply 's: builtins.concatStringsSep "\n" (builtins.attrNames s)')
     targets=(.#codex)
