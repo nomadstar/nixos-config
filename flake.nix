@@ -92,14 +92,32 @@
       # Custom Packages & Derivations
       # ------------------------------------------------------------------------
 
+      # Keep the upstream CLI and its companion executables together.
+      codexPkg = pkgs.stdenvNoCC.mkDerivation rec {
+        pname = "codex";
+        version = "0.179.0";
+        src = pkgs.fetchurl {
+          url = "https://github.com/openai/codex/releases/download/rust-v${version}/codex-package-x86_64-unknown-linux-musl.tar.gz";
+          sha256 = "415bdd1152999b6d54c36986fb8f0b6fcf0ed6dfd1fdeab6f3137273cf1eb3cf";
+        };
+        dontUnpack = true;
+        dontFixup = true;
+        installPhase = ''
+          mkdir -p "$out"
+          tar -xzf "$src" -C "$out"
+          "$out/bin/codex" --version | grep -Fx "codex-cli ${version}"
+        '';
+        meta.mainProgram = "codex";
+      };
+
       # Orca: agent development environment desktop app (Linux AppImage).
       # Supply the desktop libraries expected by the upstream AppImage.
       orcaPkg = pkgs.appimageTools.wrapType2 rec {
         pname = "orca";
-        version = "1.4.311";
+        version = "1.4.313";
         src = pkgs.fetchurl {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
-          hash = "sha256-LZgHIY3X0LOBW/csj9/gpIIN3wxzMg8Lly5Abh8gidw=";
+          hash = "sha256-KA0Pv353khzZI7EFKMAoGlQV09sVuaO/qFgpcYBkSP8=";
         };
         meta = {
           description = "Orca agent development environment (runs AI coding agents side by side)";
@@ -296,6 +314,24 @@
       # Development Shell Builders
       # ------------------------------------------------------------------------
 
+      # Hermes manages its own Python runtime and updates in ~/.hermes.
+      # Expose the official user installation in every AI shell.
+      hermesPkg = pkgs.writeShellScriptBin "hermes" ''
+        root="$HOME/.hermes/hermes-agent"
+        for bin in "$root/.hermes/bin/hermes" "$root/.venv/bin/hermes" "$HOME/.local/bin/hermes"; do
+          if [[ -x "$bin" && ! "$bin" -ef "$0" ]]; then
+            exec "$bin" "$@"
+          fi
+        done
+        echo "No se encontró Hermes. https://hermes-agent.nousresearch.com/docs/getting-started/quickstart" >&2
+        exit 1
+      '';
+      # Explicit local chat leaves normal Hermes provider and tools untouched.
+      hermesOllama = pkgs.writeShellScriptBin "hermes-ollama" ''
+        exec ${hermesPkg}/bin/hermes chat --provider custom --base-url http://127.0.0.1:11434/v1 \
+          --model "''${HERMES_OLLAMA_MODEL:-qwen3.5:0.8b}" "$@"
+      '';
+
       # GPU policy for AI devShell: AMD -> ROCm, NVIDIA -> CUDA, Intel -> Vulkan; CPU-only is forbidden
       mkAiShell =
         {
@@ -351,17 +387,9 @@
             ++ [
               ollamaPkg
               pkgsUnstable.opencode
-              pkgsUnstable.codex
-              # Hermes manages its own Python runtime and updates in ~/.hermes.
-              # Expose the official user installation in every AI shell.
-              (pkgs.writeShellScriptBin "hermes" ''
-                hermes_bin="$HOME/.hermes/hermes-agent/.hermes/bin/hermes"
-                if [ ! -x "$hermes_bin" ]; then
-                  echo "Hermes is not installed. Install it from https://hermes-agent.nousresearch.com/docs/getting-started/quickstart" >&2
-                  exit 1
-                fi
-                exec "$hermes_bin" "$@"
-              '')
+              codexPkg
+              hermesPkg
+              hermesOllama
             ]
             ++ gpuPackages;
 
@@ -387,6 +415,8 @@
       # 3. STANDALONE PACKAGES
       # ========================================================================
       packages.${system} = {
+        codex = codexPkg;
+        hermes-ollama = hermesOllama;
         orca = orcaPkg;
         sone = sonePkg;
         default = sonePkg;

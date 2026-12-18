@@ -9,7 +9,8 @@ usage() {
 ./actualizar [--todo | --comprobar | --restaurar ID] [--host desktop|laptop]
              [--aplicar [--perfiles]]
 Sin opciones actualiza entradas de aplicaciones y construye sin activar.
---todo        Incluye Nixpkgs, Home Manager, Orca, SONE, CBM e HyprEmoji.
+--todo        Actualiza todas las entradas, Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
+              Construye todas las devShells del flake.
 --comprobar   Construye con los archivos actuales sin actualizarlos.
 --restaurar   Recupera los archivos del respaldo indicado y los valida.
 --aplicar     Activa con sudo. Si cambia NVIDIA o CBM, aplica al reiniciar.
@@ -48,6 +49,10 @@ mkdir -p "$state"
 exec 9>"$state/lock"
 flock -n 9 || { echo "Ya hay una actualización en curso." >&2; exit 1; }
 files=(flake.nix flake.lock modules/desktop/hypremoji/{package.nix,Cargo.lock})
+# Older backups predate automatic Ollama updates.
+if [[ $mode != --restaurar || -f $state/$restore/modules/core/ollama-bin.nix ]]; then
+  files+=(modules/core/ollama-bin.nix)
+fi
 recover() {
   local file
   for file in "${files[@]}"; do
@@ -81,31 +86,47 @@ nix shell github:NixOS/nixpkgs/nixos-unstable#python3 -c python3 - <<'PY'
 import base64, json, re, subprocess, urllib.request
 from pathlib import Path
 
-def release(repo):
+def release(repo, prefix="v"):
     with urllib.request.urlopen(f"https://api.github.com/repos/{repo}/releases/latest", timeout=30) as response:
         data = json.load(response)
-    version = data["tag_name"].removeprefix("v")
+    version = data["tag_name"].removeprefix(prefix)
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError(data["tag_name"])
     return version, data["assets"]
 
 orca, assets = release("stablyai/orca")
-def binary(repo, filename):
-    version, assets = release(repo)
-    digest = next(a["digest"] for a in assets if a["name"] == filename.format(version))
+def asset_hash(assets, filename):
+    digest = next(a["digest"] for a in assets if a["name"] == filename)
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ValueError(digest)
-    return version, digest[7:]
+    return digest[7:]
 
+def binary(repo, filename, prefix="v"):
+    version, assets = release(repo, prefix)
+    return version, asset_hash(assets, filename.format(version))
+
+codex, codex_hash = binary("openai/codex", "codex-package-x86_64-unknown-linux-musl.tar.gz", "rust-v")
 cbm, cbm_hash = binary("DeusData/codebase-memory-mcp", "codebase-memory-mcp-linux-amd64-portable.tar.gz")
 sone, sone_hash = binary("lullabyX/sone", "SONE_{}_amd64.deb")
-digest = next(a["digest"] for a in assets if a["name"] == "orca-linux.AppImage")
-if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-    raise ValueError(digest)
-sri = "sha256-" + base64.b64encode(bytes.fromhex(digest[7:])).decode()
+sri = "sha256-" + base64.b64encode(bytes.fromhex(asset_hash(assets, "orca-linux.AppImage"))).decode()
+ollama, builds = release("ollama/ollama")
+package = Path("modules/core/ollama-bin.nix")
+source, count = re.subn(r'(version = ")[^"]+', lambda m: m[1] + ollama, package.read_text())
+if count != 1:
+    raise ValueError("Ollama version")
+for suffix in ("", "-rocm"):
+    filename = f"ollama-linux-amd64{suffix}.tar.zst"
+    digest = asset_hash(builds, filename)
+    pattern = r'(' + re.escape(filename) + r'";\s+sha256 = ")[^"]+'
+    source, count = re.subn(pattern, lambda m: m[1] + digest, source)
+    if count != 1:
+        raise ValueError(filename)
+package.write_text(source)
 path = Path("flake.nix")
 text = path.read_text()
 for pattern, value in [
+    (r'(pname = "codex";\s+version = ")[^"]+', codex),
+    (r'(codex-package-x86_64-unknown-linux-musl.tar.gz";\s+sha256 = ")[^"]+', codex_hash),
     (r'(pname = "orca";\s+version = ")[^"]+', orca),
     (r'(orca-linux.AppImage";\s+hash = ")[^"]+', sri),
     (r'(codebase-memory-mcp-linux-amd64-portable.tar.gz";\s+sha256 = ")[^"]+', cbm_hash),
@@ -131,7 +152,16 @@ if old != emoji:
     lock.write_text(lock.read_text().replace(f'name = "hypremoji"\nversion = "{old}"', f'name = "hypremoji"\nversion = "{emoji}"'))
 path.write_text(text)
 PY
-    nix flake update ;;
+    nix flake update --refresh
+    shells=$(nix eval --no-update-lock-file --raw .#devShells.x86_64-linux \
+      --apply 's: builtins.concatStringsSep "\n" (builtins.attrNames s)')
+    targets=(.#codex)
+    while IFS= read -r shell; do
+      targets+=(".#devShells.x86_64-linux.$shell")
+    done <<< "$shells"
+    echo "Construyendo ${targets[*]}"
+    nix build --no-update-lock-file --no-link "${targets[@]}"
+    ;;
 esac
 
 system=$(nix build --no-update-lock-file --no-link --print-out-paths \
@@ -142,6 +172,9 @@ fi
 "$system/sw/bin/Hyprland" --verify-config -c "$PWD/home/hypr/hyprland.lua"
 nix store diff-closures /run/current-system "$system"
 trap - EXIT INT TERM
+if [[ $mode == --todo ]]; then
+  echo "Abre una nueva devShell para usar las herramientas actualizadas."
+fi
 if $apply; then
   # El módulo NVIDIA y las sesiones de CBM pueden seguir usando los
   # binarios del arranque incluso tras un switch parcialmente fallido.
