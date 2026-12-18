@@ -1,8 +1,7 @@
 { config, lib, pkgs, sone, ... }:
 
 {
-  # Needed for discord and wpsoffice (both unfree). Everything else installed
-  # here stays free software; these are the deliberate exceptions.
+  # Required for proprietary applications including Discord, Slack and WPS Office.
   nixpkgs.config.allowUnfree = true;
 
   programs.git.enable = true;
@@ -178,6 +177,9 @@
 
     # Native Linux client for TIDAL (lossless, bit-perfect streaming)
     sone
+
+    # Team messaging
+    slack
 
     # Chat - both clients installed on purpose (same account, pick per use)
     discord
