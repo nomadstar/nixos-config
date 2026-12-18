@@ -140,6 +140,12 @@
     gh
     rustup
 
+    # Shared development/runtime prerequisites
+    jdk21
+    socat
+    iproute2
+    util-linux
+
     # Basic monitoring
     htop
     tree
