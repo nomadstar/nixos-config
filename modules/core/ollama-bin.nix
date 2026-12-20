@@ -2,16 +2,16 @@
 
 stdenvNoCC.mkDerivation (finalAttrs: {
   pname = if rocm then "ollama-rocm-bin" else "ollama-cuda-bin";
-  version = "0.40.24";
+  version = "0.40.25";
 
   src = fetchurl {
     url = "https://github.com/ollama/ollama/releases/download/v${finalAttrs.version}/ollama-linux-amd64.tar.zst";
-    sha256 = "0c19ca9dd31b1c942442ddbe2eb901a9961ee55d127e3d0828f34cb4beef2245";
+    sha256 = "48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99";
   };
 
   rocmSrc = lib.optionalString rocm (fetchurl {
     url = "https://github.com/ollama/ollama/releases/download/v${finalAttrs.version}/ollama-linux-amd64-rocm.tar.zst";
-    sha256 = "bf9e8b80f536ad40a653a9bb02179c094f804831aa5f364e1dd6817028d17a46";
+    sha256 = "7f2078a8515bfb6f01a272469e012e602ac6957e05c4b136e44c755f5ad5b265";
   });
 
   nativeBuildInputs = [ zstd autoPatchelfHook makeWrapper ];

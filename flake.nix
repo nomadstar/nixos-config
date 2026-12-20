@@ -114,10 +114,10 @@
       # Supply the desktop libraries expected by the upstream AppImage.
       orcaPkg = pkgs.appimageTools.wrapType2 rec {
         pname = "orca";
-        version = "1.4.314";
+        version = "1.4.316";
         src = pkgs.fetchurl {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
-          hash = "sha256-nGJ890IZGFIBM7E7N7eFkHGBDogO/o1tK88+wYzmv68=";
+          hash = "sha256-5yY+cpDViH/u77obEYEMad7b74pNgxIN66x/CzBc2RE=";
         };
         meta = {
           description = "Orca agent development environment (runs AI coding agents side by side)";
@@ -376,6 +376,7 @@
               uv
               claude-code.packages.${system}.default
               antigravity-nix.packages.${system}.google-antigravity-cli
+              jdk21
               nodejs
               yarn
               bun
@@ -730,7 +731,7 @@
           packages = [
             pkgsUnfree.vscode
             antigravity-nix.packages.${system}.google-antigravity-ide
-          ] ++ (with pkgs; [ gcc cmake ninja pkg-config nodejs yarn bun pnpm dotnet-sdk ]) ++ (with pkgs.rocmPackages; [
+          ] ++ (with pkgs; [ gcc cmake ninja pkg-config nodejs yarn bun pnpm jdk21 dotnet-sdk ]) ++ (with pkgs.rocmPackages; [
             # Minimal HIP compile+run toolchain for desktop's AMD Radeon RX
             # 9060 XT (gfx1200) - `clr` is the HIP runtime/ROCclr (also
             # installs the HIP headers and its own patched clang toolchain
