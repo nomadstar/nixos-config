@@ -6,20 +6,20 @@ cd "$(dirname "$(realpath "$0")")"
 
 usage() {
   cat <<'HELP'
-./actualizar [--todo | --comprobar | --restaurar ID] [--host desktop|laptop]
+./actualizar [--todo | --comprobar | --restaurar ID]
              [--aplicar [--perfiles]]
 Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --todo        Actualiza todas las entradas, Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
-              Construye todas las devShells del flake.
+              Construye las devShells compatibles con el hardware seleccionado.
 --comprobar   Construye con los archivos actuales sin actualizarlos.
 --restaurar   Recupera los archivos del respaldo indicado y los valida.
 --aplicar     Activa con sudo. Si cambia NVIDIA o CBM, aplica al reiniciar.
---perfiles    Actualiza también el perfil personal y Orca del perfil global.
---host        Selecciona el equipo (desktop por defecto).
+--perfiles    Actualiza también el perfil personal de Nix.
+--detectar    Inspecciona el equipo y muestra las decisiones sin actualizar ni activar.
 HELP
 }
 
-host=desktop
+detectOnly=false
 mode=apps
 apply=false
 profiles=false
@@ -27,7 +27,7 @@ restore=
 while (($#)); do
   case $1 in
     --help|-h) usage; exit 0 ;;
-    --host) host=${2:?Falta el equipo}; shift ;;
+    --detectar) detectOnly=true ;;
     --aplicar) apply=true ;;
     --perfiles) profiles=true ;;
     --todo|--comprobar|--restaurar)
@@ -41,13 +41,18 @@ while (($#)); do
   esac
   shift
 done
-[[ $host == desktop || $host == laptop ]] || { usage >&2; exit 2; }
 if $profiles && ! $apply; then usage >&2; exit 2; fi
+
+if $detectOnly; then
+  exec nix run --no-update-lock-file .#detect-hardware
+fi
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-config/actualizar"
 mkdir -p "$state"
 exec 9>"$state/lock"
 flock -n 9 || { echo "Ya hay una actualización en curso." >&2; exit 1; }
+inventory=$(nix run --no-update-lock-file .#detect-hardware)
+echo "Hardware seleccionado: $inventory"
 files=(flake.nix flake.lock modules/desktop/hypremoji/{package.nix,Cargo.lock})
 # Older backups predate automatic Ollama updates.
 if [[ $mode != --restaurar || -f $state/$restore/modules/core/ollama-bin.nix ]]; then
@@ -70,7 +75,7 @@ if [[ $mode != --comprobar ]]; then
   backup=$(mktemp -d "$state/$(date +%Y%m%d-%H%M%S)-XXXXXX")
   cp --parents -- "${files[@]}" "$backup"
   echo "Respaldo en $backup"
-  echo "Para recuperar los archivos ejecuta ./actualizar --restaurar ${backup##*/} --host $host"
+  echo "Para recuperar los archivos ejecuta ./actualizar --restaurar ${backup##*/}"
   trap 'echo "Validación incompleta. Recuperando $backup" >&2; recover "$backup"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
@@ -172,8 +177,15 @@ if old != emoji:
 path.write_text(text)
 PY
     github_nix flake update --refresh
-    shells=$(nix eval --no-update-lock-file --raw .#devShells.x86_64-linux \
-      --apply 's: builtins.concatStringsSep "\n" (builtins.attrNames s)')
+    shells=$(NANIXOS_HARDWARE="$inventory" nix eval --impure --no-update-lock-file --raw .#devShells.x86_64-linux \
+      --apply 's: let
+        h = builtins.fromJSON (builtins.getEnv "NANIXOS_HARDWARE");
+        compatible = name:
+          if builtins.elem name [ "cuda" "rapids" ] then builtins.elem h.mode [ "prime" "prime-amd" "nvidia" ]
+          else if name == "hip" then builtins.elem h.mode [ "radeon" "apu-amd" ]
+          else if name == "comfyui" then h.gfx1200
+          else true;
+      in builtins.concatStringsSep "\n" (builtins.filter compatible (builtins.attrNames s))')
     targets=(.#codex)
     while IFS= read -r shell; do
       targets+=(".#devShells.x86_64-linux.$shell")
@@ -183,11 +195,8 @@ PY
     ;;
 esac
 
-system=$(nix build --no-update-lock-file --no-link --print-out-paths \
-  ".#nixosConfigurations.$host.config.system.build.toplevel")
-if [[ $mode == --todo ]] || $profiles; then
-  nix build --no-update-lock-file --no-link .#orca
-fi
+system=$(NANIXOS_HARDWARE="$inventory" nix build --impure --no-update-lock-file --no-link --print-out-paths \
+  ".#nixosConfigurations.nanixos.config.system.build.toplevel")
 "$system/sw/bin/Hyprland" --verify-config -c "$PWD/home/hypr/hyprland.lua"
 nix store diff-closures /run/current-system "$system"
 trap - EXIT INT TERM
@@ -205,14 +214,13 @@ if $apply; then
       action=boot
     fi
   done
-  sudo nixos-rebuild "$action" --flake ".#$host" --no-update-lock-file
+  sudo nixos-rebuild "$action" --store-path "$system"
   if [[ $action == boot ]]; then
     echo "Configuración preparada. Guarda tu trabajo y reinicia para activarla."
   fi
   if $profiles; then
     nix profile upgrade --all
-    sudo nix profile upgrade --profile /nix/var/nix/profiles/default orca
   fi
 else
-  echo "Construcción verificada. Para activar ejecuta ./actualizar --comprobar --aplicar --host $host"
+  echo "Construcción verificada. Para activar ejecuta ./actualizar --comprobar --aplicar"
 fi

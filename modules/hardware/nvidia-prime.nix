@@ -1,6 +1,6 @@
-{ config, lib, pkgs, ... }:
-
-{
+{ config, lib, machine, ... }:
+let prime = builtins.elem machine.mode [ "prime" "prime-amd" ];
+in {
   # nouveau's GSP/Ampere support is still shaky on this GPU (GA107, RTX 2050)
   # - journalctl shows recurring "gsp: mmu fault queued" / "channel killed"
   # a few minutes into every boot. Switch to the proprietary driver instead.
@@ -30,16 +30,16 @@
     # of idling hot - this laptop's desktop session runs entirely on the
     # Intel iGPU day to day.
     powerManagement.enable = true;
-    powerManagement.finegrained = true;
+    powerManagement.finegrained = prime;
 
-    prime = {
+    prime = lib.mkIf prime {
       offload = {
         enable = true;
         enableOffloadCmd = true; # provides `nvidia-offload <cmd>`
       };
-      # From `lspci`: Intel iGPU at 00:02.0, NVIDIA dGPU at 01:00.0
-      intelBusId = "PCI:0:2:0";
-      nvidiaBusId = "PCI:1:0:0";
+      intelBusId = lib.mkIf (machine.mode == "prime") machine.intelBus;
+      amdgpuBusId = lib.mkIf (machine.mode == "prime-amd") machine.amdBus;
+      nvidiaBusId = machine.nvidiaBus;
     };
   };
 }

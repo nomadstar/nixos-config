@@ -1,4 +1,4 @@
-{ laptop ? false }:
+{ windowsIntegration ? false }:
 { config, lib, pkgs, nvimConfig, ... }:
 let
   defaults = [
@@ -28,7 +28,7 @@ let
       x-scheme-handler/unknown=firefox.desktop;
       x-scheme-handler/claude-cli=claude-code-url-handler.desktop;
       x-scheme-handler/discord=vesktop.desktop;
-      ${lib.optionalString laptop "x-scheme-handler/x-github-desktop-dev-auth=github-desktop.desktop;\nx-scheme-handler/x-github-client=github-desktop.desktop;"}
+      ${lib.optionalString windowsIntegration "x-scheme-handler/x-github-desktop-dev-auth=github-desktop.desktop;\nx-scheme-handler/x-github-client=github-desktop.desktop;"}
     '';
   };
   manifest = pkgs.writeText "desktop-defaults.json" (builtins.toJSON sources);

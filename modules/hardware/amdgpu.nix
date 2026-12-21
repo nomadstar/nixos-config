@@ -8,7 +8,7 @@
   # admin/monitoring tools, so GPU state is checkable without `nix develop`.
   #
   # The actual ROCm/HIP compile+run toolchain (clr, hipcc, ...) lives in
-  # flake.nix's `developer` devShell instead, on purpose - it's
+  # flake.nix's `hip` devShell instead, on purpose - it's
   # version/target-arch-sensitive per project and not something every
   # process on the system needs linked in.
   hardware.graphics.enable = true;

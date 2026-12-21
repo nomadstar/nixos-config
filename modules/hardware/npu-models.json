@@ -1,0 +1,37 @@
+{
+  "amd": {
+    "AMD Ryzen 7 7840U": "https://www.amd.com/en/products/processors/laptop/ryzen/7000-series/amd-ryzen-7-7840u.html",
+    "AMD Ryzen 7 8840U": "https://www.amd.com/en/products/processors/laptop/ryzen/8000-series/amd-ryzen-7-8840u.html",
+    "AMD Ryzen AI 5 340": "https://www.amd.com/content/dam/amd/en/documents/partner-hub/ryzen/amd-ryzen-ai-300-how-to-sell-guide-competitive.pdf",
+    "AMD Ryzen AI 7 350": "https://www.amd.com/content/dam/amd/en/documents/partner-hub/ryzen/amd-ryzen-ai-300-how-to-sell-guide-competitive.pdf",
+    "AMD Ryzen AI 9 365": "https://www.amd.com/content/dam/amd/en/documents/partner-hub/ryzen/amd-ryzen-ai-300-how-to-sell-guide-competitive.pdf",
+    "AMD Ryzen AI 9 HX 370": "https://www.amd.com/en/products/processors/laptop/ryzen/ai-300-series/amd-ryzen-ai-9-hx-370.html",
+    "AMD Ryzen AI 9 HX 375": "https://www.amd.com/content/dam/amd/en/documents/partner-hub/ryzen/amd-ryzen-ai-300-how-to-sell-guide-competitive.pdf"
+  },
+  "intel": {
+    "Intel Core Ultra 5 125H": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 5 125U": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 5 135H": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 5 135U": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 5 225H": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 5 226V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 5 228V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 5 235H": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 5 236V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 5 238V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 7 155H": "https://www.intel.com/content/www/us/en/products/sku/236847/",
+    "Intel Core Ultra 7 155U": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 7 165H": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 7 165U": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 7 255H": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 7 256V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 7 258V": "https://www.intel.com/content/www/us/en/products/sku/240957/",
+    "Intel Core Ultra 7 265H": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 7 266V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 7 268V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 9 185H": "https://cdrdv2-public.intel.com/791670/core-ultra-series-1-product-brief.pdf",
+    "Intel Core Ultra 9 285H": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf",
+    "Intel Core Ultra 9 285K": "https://www.intel.com/content/www/us/en/products/sku/241060/",
+    "Intel Core Ultra 9 288V": "https://cdrdv2-public.intel.com/839623/core-ultra-mobile-processor-series-2-product-brief.pdf"
+  }
+}

@@ -21,23 +21,13 @@ visual theme across the terminal, GTK apps, wallpaper, and boot.
 
 ```
 nixos-config/
-├── flake.nix / flake.lock   Entry point. Inputs: nixpkgs (nixos-unstable, the
-│                             base system), nixpkgs-unstable (rolling, opt-in
-│                             per package - see Package freshness below),
-│                             home-manager, sops-nix, nvimConfig (personal
-│                             Neovim config, see nvim/ below), and three
-│                             CLI/IDE-only flakes not
-│                             in nixpkgs: claude-code, antigravity-nix (agy
-│                             CLI + IDE), fluxcast (packaged from source
-│                             in-repo, see modules/core/fluxcast.nix).
+├── flake.nix / flake.lock   System builder, locked inputs and dev shells
 ├── hosts/
-│   ├── desktop/               Host-specific: hostname, timezone, locale, hardware
-│   │   ├── default.nix        (disk UUIDs), and the home-manager wiring for this host.
-│   │   ├── hardware-configuration.nix
-│   │   └── home.nix
-│   ├── laptop/                 Same shape as desktop/.
-│   └── oh-my-posh-matrix.json  Shared bash prompt theme (see hosts/*/home.nix).
+│   ├── default.nix           Common system, mounts and installation policies
+│   ├── home.nix              Shared Home Manager configuration
+│   └── oh-my-posh-matrix.json
 ├── modules/
+│   ├── hardware/             Inventory, GPU selection and NPU support
 │   ├── core/                 Shared across all hosts.
 │   │   ├── nix.nix           experimental-features (flakes, nix-command)
 │   │   ├── boot.nix          GRUB (green/black Matrix colors) / Plymouth / UEFI / os-prober
@@ -90,10 +80,8 @@ nixos-config/
                                 currently just placeholder READMEs.
 ```
 
-Common configuration lives in `modules/`; anything host-specific (disk UUIDs,
-hostname, monitor layout) lives under `hosts/<name>/`. Adding a second machine
-means adding `hosts/<name>/` and a matching `nixosConfigurations.<name>` in
-`flake.nix` - it reuses every shared module as-is, as `laptop` now does.
+Run `./actualizar --detectar` to inspect the [hardware selection](#hardware-detection)
+before building. Both machines use the same commands.
 
 ### `nvim/` editing workflow (submodule + pinned flake input)
 
@@ -106,7 +94,7 @@ pinned to a specific commit in `flake.lock`. This means editing files inside
 2. From the repo root, run `nix flake lock --update-input nvimConfig` to
    bump the pin to the commit you just pushed.
 3. Commit the resulting `flake.lock` change here, in `nixos-config`.
-4. `sudo nixos-rebuild switch --flake .#<host>`.
+4. `./actualizar --comprobar --aplicar`.
 
 Skipping step 1-2 and rebuilding will silently keep using whatever commit was
 last pinned - this has bitten this exact workflow before.
@@ -115,61 +103,85 @@ last pinned - this has bitten this exact workflow before.
 dance when it was a separate `dotfiles` repo/flake input. It's now a plain
 directory tracked directly in this repo, so editing e.g.
 [`home/hypr/hyprland.lua`](home/hypr/hyprland.lua) and running
-`./actualizar --comprobar --aplicar` on the desktop is enough. On the laptop,
-append `--host laptop`. Local edits do not require a separate push or lock update.
+`./actualizar --comprobar --aplicar` is enough. Local edits do not require
+a push or a lock update.
 
-## Supported hosts
+## Hardware detection
 
-| Host | Status | Notes |
-|---|---|---|
-| `desktop` | Active, daily driver | UEFI, GRUB (os-prober enabled for a dual-boot Windows install), NVMe root, separate ext4 `/home` disk |
-| `laptop` | Active | Victus by HP Gaming Laptop 15-fa1xxx, Intel i5-12450H + NVIDIA RTX 2050 (Ampere, GA107) hybrid graphics, single ext4 root |
-
-## Keeping both hosts in sync
-
-There's no separate "sync" step to run - `desktop` and `laptop` already
-share every file under `modules/` and `home/` (and the `nvim/` submodule)
-as-is. A change made and pushed while sitting at one machine becomes
-available to the other the moment it pulls this repo. What's genuinely
-per-host and
-*never* carries over: `hosts/<name>/hardware-configuration.nix`, disk
-layout, and which GPU-specific devShell variant applies (`ai` vs
-`ai-laptop`) - everything else in `modules/core`/`modules/desktop` is
-identical for both on purpose.
-
-To bring changes made on one machine over to the other:
+Run these commands on the machine that will boot the system.
 
 ```sh
-# on the machine you DIDN'T edit on:
-cd nixos-config
-git pull
-git submodule update --init --recursive   # only needed if you'll edit nvim/
-                                           # locally too - the build itself resolves
-                                           # it from flake.lock, not the checkout
-sudo nixos-rebuild build --flake .#<this-host>   # verify first
-sudo nixos-rebuild switch --flake .#<this-host>
+cd ~/nixos-config
+./actualizar --detectar
+./actualizar --comprobar
 ```
 
-If what changed lives in `nvim/` (not just `nixos-config`/`home/` itself), a
-plain `git pull` here is enough - those commits are already referenced by
-`flake.lock`, which travels with the normal `git pull`. You only need the
-push-then-repin dance from the section above when you're the one making the
-`nvim/` edit in the first place.
+The [detector](modules/hardware/detect_hardware.py) prints the observed
+hardware to stderr and the selected settings as JSON to stdout. It uses
+the local kernel, PCI devices, DMI chassis, system battery, internal
+display connectors and backlight controls. It weighs evidence from weaker
+to stronger signals. Chassis, battery, panel and backlight suggest the
+form factor. The exact processor model and NPU catalog add model-specific
+evidence. PCI IDs, bound drivers and accelerator nodes provide the final
+hardware check. A portable chassis alone cannot select a GPU driver.
+If the signals disagree, use the numbered prompts to confirm the model
+or sticker. Type `q` to cancel. Without an answer the updater cannot
+activate an ambiguous selection. Every invocation probes again.
+
+| Evidence | Configuration |
+| --- | --- |
+| Intel display GPU and NVIDIA dGPU | PRIME offload with measured PCI addresses and CUDA |
+| AMD integrated graphics and NVIDIA dGPU | Confirm the offload pair before enabling PRIME |
+| Radeon PCI ID `1002:7590` | ROCm, gfx1200 override and the restricted ComfyUI service |
+| Intel integrated graphics | Vulkan for Ollama |
+| Basic graphics mode | No Ollama service |
+| Battery, backlight and internal panel | UPower, brightness controls and greeter output selected independently |
+
+### Neural processing units
+
+The detector checks PCI IDs, driver bindings and Linux accelerator nodes.
+The [CPU catalog](modules/hardware/npu-models.json) maps specific models to
+vendor specifications. To extend it, add the normalized CPU name and its
+specification URL, then run `python3 -B modules/hardware/test_detection.py`.
+A catalog match without a visible NPU prompts for firmware confirmation.
+A new CPU can still be recognized through its NPU device.
+
+* Intel AI Boost enables the NixOS Intel NPU module, firmware, Level Zero
+  and validation tools.
+* AMD XDNA enables the kernel driver and Linux firmware. Application
+  runtimes such as XRT require separate compatibility checks.
+* Run `npu-info` after boot to check accelerator nodes and PCI drivers.
+  This command is installed only on systems selected for NPU support.
+  Ollama uses the GPU backend independently.
+
+### Installation identity and storage
+
+The updater passes a single JSON inventory to `lib.mkSystem` via
+`NANIXOS_HARDWARE` and an impure flake evaluation. The resulting
+`nixosConfigurations.nanixos` exists when that inventory is supplied.
+Activation uses the exact tested store path. No generated host files
+are committed. For a review on another machine, pass a recorded inventory
+to the builder and **do not activate** that output there.
+
+The [system module](hosts/default.nix) checks known root, EFI and home
+UUIDs. The original workstation retains KWallet and its kernel policy.
+The Victus installation retains KeePassXC, the read-only Windows mount,
+Bluetooth synchronization and casting rules. These choices follow the
+installation even if a GPU changes. Review secrets and credentials before
+adding a machine.
 
 ## Updating this machine
 
 Interactive Bash terminals show Fastfetch followed by **“Recuerda los comandos de actualización programados:”**. The reminder runs no updates.
-Home Manager generates `~/.bashrc` from [desktop](hosts/desktop/home.nix)
-or [laptop](hosts/laptop/home.nix) settings. Edit `programs.bash.initExtra`
-there to change the message. Scripts and non-interactive shells stay quiet.
-
-These commands work from any directory. **On the laptop, add `--host laptop`
-to every command.** Its terminal reminder already includes that flag.
+Home Manager generates `~/.bashrc` from [hosts/home.nix](hosts/home.nix).
+Edit `programs.bash.initExtra` to change the reminder. These commands work
+from any directory.
 
 | Command | What it does |
 | --- | --- |
+| `~/nixos-config/actualizar --detectar` | Show the local inventory without building or activating NixOS. |
 | `~/nixos-config/actualizar` | Refresh selected application inputs and validate the build. |
-| `~/nixos-config/actualizar --todo` | Refresh all flake inputs and pinned releases, then build every devShell and the selected host. |
+| `~/nixos-config/actualizar --todo` | Refresh all flake inputs and the releases managed by the script, then build compatible dev shells and the local system. See [agent pins](#desktop-cloud-agents). |
 | `~/nixos-config/actualizar --comprobar` | Validate the current checkout without updating dependencies. |
 | `~/nixos-config/actualizar --comprobar --aplicar` | Rebuild the reviewed checkout and activate it with sudo. |
 | `~/nixos-config/actualizar --restaurar ID` | Restore a backup by its printed ID and validate it. |
@@ -184,22 +196,19 @@ GTK and ReGreet. It refreshes Codex, both Ollama builds, Orca, SONE,
 codebase-memory-mcp and HyprEmoji, then runs `nix flake update --refresh`
 in this repository only. Independent project flakes keep their own lockfiles.
 
-**Full laptop update and review**
+**Full update and review**
 
 ```sh
-~/nixos-config/actualizar --host laptop --todo
+~/nixos-config/actualizar --todo
 git -C ~/nixos-config diff
 ```
 
-`--host` selects the NixOS system. On either host, `--todo` discovers and
-builds all outputs under `devShells.x86_64-linux`, including both GPU
-variants. Allow time and disk space for the first build. Nix builds the
-shell dependencies without running interactive shell hooks. Open a fresh
-shell to pick up the new binaries. For example, check the laptop CLI with
-`nix develop ~/nixos-config#ai-laptop --command codex --version`.
+`--todo` builds the general shells, CUDA and RAPIDS for NVIDIA, HIP for
+AMD compute, and ComfyUI for the supported Radeon. It skips unrelated GPU
+toolchains. Open a fresh shell to pick up new binaries.
 
 After reviewing the diff, run
-`~/nixos-config/actualizar --host laptop --comprobar --aplicar` to activate
+`~/nixos-config/actualizar --comprobar --aplicar` to activate
 the system. This step reuses the selected versions and skips the full
 devShell build. Follow any reboot instructions printed by the script.
 
@@ -211,11 +220,12 @@ so review any edits made between the two steps. A build cannot test login
 on physical monitors.
 
 Add `--perfiles` to the activation command only if you also want to upgrade
-the user profile and Orca in the global profile. Run
+the user profile. Orca updates with the AI shell. Run
 `~/nixos-config/actualizar --help` for all options.
 
 ### Recovering an update
 
+Backups from the old split-host layout need the matching Git revision.
 Before updating or restoring, the script backs up `flake.nix`, `flake.lock`,
 `modules/core/ollama-bin.nix`, `modules/desktop/hypremoji/package.nix` and
 its adjacent `Cargo.lock`. Restoring a backup created before Ollama was
@@ -234,8 +244,8 @@ their own generation histories.
 ```sh
 git clone --recurse-submodules https://github.com/nomadstar/nixos-config.git
 cd nixos-config
-sudo nixos-rebuild build --flake .#desktop   # build only, verify it succeeds
-sudo nixos-rebuild switch --flake .#desktop  # only after build succeeds
+./actualizar --comprobar
+./actualizar --comprobar --aplicar
 ```
 
 If you cloned without `--recurse-submodules`, run `git submodule update --init`
@@ -262,26 +272,53 @@ boot entry if you can't get a shell at all. Hyprland writes a crash report to
 crashes (bad plugin, malformed config value) without a real display, which is
 how the `hyprexpo` plugin crash below was actually diagnosed.
 
-## Installing on new hardware from a NixOS Live ISO
+### Reclaiming Nix store space
+
+`df -h /nix` reports the entire filesystem containing the store. Use
+`du -sh /nix/store` for the store itself. To investigate a large package,
+pass its full store path to `nix-store --query --roots`. A development
+shell, a project runtime or a temporary build link can keep it alive.
 
 ```sh
-# partition + format disks, mount at /mnt, then:
-git clone --recurse-submodules https://github.com/nomadstar/nixos-config.git /mnt/etc/nixos-config
-nixos-install --flake /mnt/etc/nixos-config#desktop
+nix-store --gc --print-dead  # Preview unreferenced paths
+nix-store --gc               # Collect them, keeping profile generations
+nix-store --optimise         # Share identical files through hard links
 ```
 
-You will need a `hosts/<name>/hardware-configuration.nix` matching the actual
-target hardware - either reuse an existing one if the hardware matches, or run
-`nixos-generate-config` on the target and drop the result in before installing.
+Remove a temporary build link only after checking its target and confirming
+the build is obsolete. Keep the booted system and project runtimes intact.
+Two builds of PyTorch for different Python versions can both be in use.
+Ollama model downloads are stored separately and survive Nix garbage collection.
+
+## Installing on new hardware from a NixOS Live ISO
+
+This configuration targets **x86_64 Linux with UEFI**, a plain ext4 root,
+a FAT EFI partition mounted at `/boot`, and optional separate ext4 `/home`.
+For encrypted storage, RAID, other architectures or custom swap, adapt the
+storage and boot modules before installation. Inspect all mounts first.
+
+```sh
+# On the target machine, after mounting the target filesystems under /mnt
+cd /mnt/etc/nixos-config
+findmnt -R /mnt
+inventory=$(nix run .#detect-hardware -- --root /mnt) || exit 1
+system=$(NANIXOS_HARDWARE="$inventory" nix build --impure --no-link --print-out-paths \
+  .#nixosConfigurations.nanixos.config.system.build.toplevel) || exit 1
+# Review the selected hardware and storage before installation
+nixos-install --root /mnt --system "$system"
+```
 
 ## Optional devShells
 
-Run these examples from `~/nixos-config`. Both AI shells include Codex,
-OpenCode, Claude Code, Antigravity CLI, Orca, Ollama and the Hermes launchers.
+Run these examples from `~/nixos-config`. The AI shell includes Codex,
+GitHub Copilot CLI (`copilot`), OpenCode, Claude Code, Antigravity CLI
+(`agy`), Orca and the Hermes launchers. The active system supplies Ollama.
 
 ```sh
-nix develop .#ai         # Desktop, AMD ROCm and GPU diagnostics
-nix develop .#ai-laptop  # Laptop, NVIDIA CUDA toolkit and nvcc
+nix develop .#ai         # Orca and AI agents on either machine
+nix develop .#cuda       # CUDA toolkit and nvcc
+nix develop .#hip        # AMD HIP compiler and ROCm diagnostics
+nix develop .#rapids     # NVIDIA data science environment
 nix develop .#developer  # .NET SDK + VS Code + Antigravity IDE - GUI editors, kept out of
                           # both the base system and the ai shell since they're
                           # heavy and only needed on demand
@@ -292,29 +329,86 @@ nix develop .#sdr        # rtl-sdr, gqrx, gnuradio
 Leaving a shell restores the previous environment. User data such as Hermes
 settings and models downloaded by the Ollama service persists across sessions.
 
+### Tool placement
+
+Keep development tools in the shells that use them. Before adding a
+package to `environment.systemPackages`, check the shell inputs and
+whether an enabled NixOS module already provides it.
+
+| Tool | Where to run it |
+| --- | --- |
+| Orca and `orca-ide` | `#ai` |
+| JDK 21 | `#ai`, `#developer` |
+| ripgrep (`rg`) | `#ai`, `#developer`, `#pentest` |
+| `socat` and `tcpdump` | `#pentest` |
+| FFmpeg CLI | `#sdr` |
+
+Git and Neovim come from NixOS program modules. Libraries in
+`programs.nix-ld.libraries` support external binaries. The Ollama system
+service keeps its own GPU backend so it can serve requests outside a shell.
+
+### Desktop cloud agents
+
+The AI shell adds three CLIs through `agentTools` in [flake.nix](flake.nix).
+They stay out of the base system. Each provider manages
+its own login, model selection and usage limits.
+
+| Agent | Command | Package source |
+| --- | --- | --- |
+| Cursor | `cursor-agent` | `nixpkgs` → `cursor-cli` |
+| Kiro | `kiro-cli` | `nixpkgs` → `kiro-cli` |
+| Kilo Code | `kilo` | `@kilocode/cli-linux-x64` 7.10.0 |
+
+Check all three from the repository root without opening an interactive shell.
+
+```sh
+nix develop .#ai --command bash -ec '
+  for agent in cursor-agent kiro-cli kilo; do
+    "$agent" --version
+  done'
+```
+
+**Kiro sign-in on the desktop.** If Firefox does not open from an Orca
+terminal, run the following inside `#ai` for a free AWS Builder ID account.
+
+```sh
+kiro-cli login --license free --use-device-flow
+```
+
+Open the URL printed by Kiro in Firefox, enter the one-time code there and
+keep the terminal open until sign-in finishes. Keep the code private.
+
+Cursor and Kiro follow the locked `nixpkgs` revision. The `agentBinary`
+helper fetches Kilo's official Linux x64 binary and patches it for NixOS.
+To upgrade Kilo, substitute the desired version in
+`npm view @kilocode/cli-linux-x64@7.10.0 dist.integrity`. Update the version
+and SHA-512 integrity string together in `agentTools`, then rerun the
+version check. `actualizar --todo` builds the shell but leaves this pin
+unchanged.
+
 ### Codex and Hermes
 
 `--todo` pins the official Codex Linux package and its SHA-256 hash in
 [flake.nix](flake.nix). The build checks that `codex --version` matches
-the pinned release. To check it without entering either AI shell, run
+the pinned release. To check it without entering the AI shell, run
 `nix run ~/nixos-config#codex -- --version`.
 
 Hermes manages its own installation and updates. On each machine, the
 launcher looks for `~/.hermes/hermes-agent/.hermes/bin/hermes`, then
 `~/.hermes/hermes-agent/.venv/bin/hermes`, then `~/.local/bin/hermes`.
 If none exists, follow the [Hermes installation guide](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart).
-Run `hermes --version` and `hermes doctor` in the matching AI shell.
+Run `hermes --version` and `hermes doctor` in the AI shell.
 
 Use `hermes` for the user's configured provider. Use `hermes-ollama` to
 start a chat through `http://127.0.0.1:11434/v1` for that session. The
 launcher passes through extra chat arguments and keeps the usual tools.
-It defaults to `qwen3.5:0.8b`. Check which models the local service has
-before pulling one.
+The local launcher defaults to `gemma4:12b` on both hosts.
+Check available GPU memory before pulling the model on the laptop.
 
 ```sh
 systemctl is-active ollama
 ollama list
-ollama pull qwen3.5:0.8b  # Only needed if missing
+ollama pull gemma4:12b  # Only needed if missing
 hermes-ollama
 ```
 
@@ -326,23 +420,58 @@ nix run ~/nixos-config#hermes-ollama
 ```
 
 To use another installed model, set `HERMES_OLLAMA_MODEL` to the exact
-name from `ollama list` for that invocation. The laptop's local Hermes
-configuration also selects Ollama for regular chats. Its settings and
-Orca integration live in `~/.hermes/config.yaml` and stay local to that host.
+name from `ollama list` for that invocation. For example, the smaller
+model used in the [laptop test](#gpu-compatibility) can be selected with
+`HERMES_OLLAMA_MODEL=qwen3.5:0.8b hermes-ollama` if installed.
+
+#### Automatic local fallback
+
+On the desktop, regular `hermes` sessions use the configured cloud provider
+first. To reproduce the local fallback, merge the following keys into
+`~/.hermes/config.yaml`. Keep the existing top-level `model` block and
+any other providers. If `fallback_providers` already exists, append the
+entry in the desired order. This file belongs to the user and stays outside
+the flake.
+
+```yaml
+providers:
+  ollama-launch:
+    name: Ollama
+    base_url: http://127.0.0.1:11434/v1
+    api_key: ollama  # Local placeholder
+    default_model: gemma4:12b
+    context_length: 65536
+    models:
+      - "gemma4:12b"
+fallback_providers:
+  - provider: ollama-launch
+    model: gemma4:12b
+    base_url: http://127.0.0.1:11434/v1
+    api_mode: chat_completions
+```
+
+Check the local route with `hermes-ollama -Q -q 'Reply only LOCAL_OK'`.
+For a persistent gateway, run `hermes gateway status` and restart it with
+`hermes gateway restart` when idle if it needs to reload the configuration.
+Hermes can switch to Ollama after a quota error. Other agents launched by
+Orca handle their own limits independently.
 
 ### Orca
 
-The AI dev shells include `orca` (desktop app; the Linux build ships as a
-self-contained AppImage - `orca-linux.AppImage` from the
-[stablyai/orca releases](https://github.com/stablyai/orca)) - the
-[Orca](https://www.onorca.dev/) agent development environment. Orca runs AI
-coding agents (Claude Code, Codex, OpenCode, Cursor CLI, ...) side by side in
-isolated git worktrees, each with its own agent terminal and browser tab.
+The `#ai` shell provides [Orca](https://www.onorca.dev/) and
+its companion CLI `orca-ide` from the same [Linux AppImage](https://github.com/stablyai/orca/releases).
+Start it from any directory with the command below. This gives new agent
+terminals the shell's `PATH`. Keep both Nix profiles and `~/.local/bin`
+free of separate Orca launchers.
 
 ```sh
-nix develop .#ai
-orca
+nix develop ~/nixos-config#ai --command orca
 ```
+
+If Orca still uses an older CLI after an update, fully quit the app and
+relaunch it from the new shell. Check `command -v` in an Orca terminal
+and use executable names in agent settings where possible. Absolute
+`/nix/store/…` overrides can become stale after garbage collection.
 
 **Checking unexpected project files.** In the affected worktree, run
 `git ls-files -- .gitignore .mcp.json` to identify tracked files and
@@ -356,7 +485,7 @@ No automation was disabled.
 
 | Host | AI shell | GPU | Ollama package |
 | --- | --- | --- | --- |
-| Laptop | `ai-laptop` | GeForce RTX 2050 | `ollama-cuda-bin` |
+| Laptop | `ai` | GeForce RTX 2050 | `ollama-cuda-bin` |
 | Desktop | `ai` | Radeon RX 9060 XT | `ollama-rocm-bin` |
 
 The [NixOS service](modules/core/ollama.nix) selects the backend from the
@@ -364,7 +493,7 @@ host hardware profile, checks for GPU devices and rejects CPU-only startup.
 It requests a context length of 65,536 tokens. The [package definition](modules/core/ollama-bin.nix)
 uses precompiled Linux binaries from Ollama and adapts their libraries for
 NixOS. The ROCm build also includes the upstream ROCm archive. The CUDA
-development toolkit in `ai-laptop` has separate build dependencies.
+development toolkit in `cuda` has separate build dependencies.
 
 While a model is loaded, check the processor column, context and backend.
 
@@ -373,13 +502,18 @@ ollama ps
 journalctl -u ollama -b --no-pager | grep -Ei 'inference compute|offloaded|flash.att|KV buffer'
 ```
 
-**Laptop test on 2026-12-18.** Codex 0.179.0 ran in `ai-laptop`. Hermes
+**Laptop test on 2026-12-18.** Codex 0.179.0 ran in the former laptop shell. Hermes
 1.0.7 reached Ollama 0.40.22 with `qwen3.5:0.8b`. Ollama reported 26/26
 layers on CUDA, 100% GPU placement and a 65,536-token context. Flash
 Attention activated automatically. The FP16 KV cache used 128 MiB.
 TurboQuant was not enabled. These measurements apply to that model and
-release. The desktop ROCm configuration was evaluated in Nix and still
-needs a hardware test.
+release.
+
+**Desktop test on 2026-12-20.** Ollama 0.40.25 ran `gemma4:12b` (Q4_K_M)
+on the Radeon RX 9060 XT with 100% GPU placement and a 65,536-token
+context. The local Hermes chat returned `LOCAL_OK`. In a separate test
+profile, a simulated HTTP 429 quota error triggered the switch to
+`ollama-launch` and Gemma returned `BACKUP_OK`.
 
 ### Package freshness
 
@@ -395,14 +529,14 @@ Green-on-black, applied consistently rather than in just one place:
 
 - **Terminal**: `home/alacritty/alacritty.toml` - a full green-family
   `[colors]` palette.
-- **Shell prompt**: `programs.oh-my-posh` in `hosts/*/home.nix`, themed from
+- **Shell prompt**: `programs.oh-my-posh` in `hosts/home.nix`, themed from
   `hosts/oh-my-posh-matrix.json`.
 - **Cursor**: `modules/desktop/matrix-cursors.nix` recolors
   `capitaine-cursors`' source SVGs (white -> `#00ff41`, blue accent -> same)
   before its normal inkscape+xcursorgen build, rather than hand-drawing a
   cursor theme from scratch.
 - **GTK/libadwaita apps** (regreet, nemo, ...): `dconf.settings` in
-  `hosts/*/home.nix` sets `color-scheme = "prefer-dark"` and
+  `hosts/home.nix` sets `color-scheme = "prefer-dark"` and
   `accent-color = "green"`. Needs `programs.dconf.enable` at the NixOS level
   (not on by default outside GNOME).
 - **Wallpaper**: `home/wallpapers/matrix.png`, a generated green code-rain
@@ -424,7 +558,7 @@ Green-on-black, applied consistently rather than in just one place:
 
 ### KWallet and GPG on the desktop
 
-The [desktop wallet module](hosts/desktop/kwallet.nix) uses KDE's
+The [desktop wallet module](hosts/kwallet.nix) uses KDE's
 `ksecretd` for Secret Service and KWallet Manager for the graphical interface.
 The laptop still uses KeePassXC. Choose GPG when creating a desktop wallet.
 Pinentry asks for the private key passphrase when needed. Browser extensions
@@ -560,7 +694,7 @@ patterns as a backstop, but the real guarantee is that nothing plaintext-secret
 is ever staged in the first place.
 
 **What *is* published and is not a secret, just worth knowing about:**
-filesystem UUIDs in `hosts/desktop/hardware-configuration.nix` (identify these
+filesystem UUIDs in `hosts/default.nix` (identify these
 specific disks, not credentials), and the hostname/username
 (`nanixos` / `nanixtus`).
 
@@ -577,16 +711,14 @@ the migration, per a preserve-behavior-first policy:
 ## Status / roadmap
 
 - [x] Flake conversion of the working configuration (`modules/core`,
-      `modules/desktop`, `hosts/desktop`)
+      `modules/desktop`, `hosts/default.nix`)
 - [x] Home Manager managing Hyprland/Alacritty/nwg-displays/waybar/wofi from
       `home/`, and a personal Neovim config from `nvim/`
 - [x] sops-nix encrypted secrets pipeline (scaffolded, one demo value)
 - [x] `ai` / `developer` / `pentest` / `sdr` devShells
 - [x] `monitors.conf` read by `hyprland.lua` (nwg-displays layout
       actually applies)
-- [x] `laptop` host (Victus 15-fa1xxx, Intel + NVIDIA RTX 2050 hybrid
-      graphics) - reuses `modules/core`/`modules/desktop` as-is; its own
-      `ai-laptop` devShell added
+- [x] Shared hardware detection and a single AI shell for both machines
 - [x] Nerd Fonts (`modules/core/fonts.nix`: JetBrainsMono + symbols-only),
       shared by both hosts
 - [x] `nemo` (`modules/core/packages.nix`, with `services.gvfs.enable` for
@@ -595,7 +727,7 @@ the migration, per a preserve-behavior-first policy:
       nixpkgs) - `SUPER+.` opens it, keybind/window rules sourced from the
       `home/` dotfiles the same way `monitors.conf` is
 - [x] `claude` (Claude Code CLI), `opencode`, and `agy` (Antigravity CLI)
-      added to the `ai`/`ai-laptop` devShells; VS Code + Antigravity IDE in
+      added to the `ai` devShell; VS Code + Antigravity IDE in
       a new `.#developer` devShell
 - [x] Waybar: real Hyprland config (`home/waybar/`) replacing the nixpkgs
       Sway example, whose missing `FontAwesome` font was why icons weren't
@@ -637,7 +769,7 @@ the migration, per a preserve-behavior-first policy:
       already decrypt it (the desktop) before the laptop can actually read
       `example_secret`
 - [x] Verify Hermes and Ollama inference on the laptop with CUDA
-- [ ] Verify Hermes and Ollama on the desktop with ROCm using the
+- [x] Verify Hermes and Ollama on the desktop with ROCm using the
       [GPU checks](#gpu-compatibility)
 - [ ] Verify PRIME offload for laptop graphics and OpenCL on the desktop
 - [ ] `modules/security` (network security, reverse engineering) as an

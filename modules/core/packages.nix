@@ -106,7 +106,6 @@
   environment.systemPackages = with pkgs; [
     # Editors
     vim
-    neovim
     nano
 
     # File manager (hyprland.conf's $fileManager, SUPER+W)
@@ -122,16 +121,14 @@
 
     # Provides org.cinnamon.desktop.default-applications.terminal, the
     # gsettings schema nemo's "Open in Terminal" reads (see
-    # hosts/*/home.nix's dconf.settings for the actual exec=alacritty
+    # hosts/home.nix's dconf.settings for the actual exec=alacritty
     # value) - nemo is Cinnamon's file manager, but this system doesn't run
     # Cinnamon, so that schema is otherwise never installed/compiled into
     # /run/current-system's gsettings schema path.
     cinnamon-desktop
 
     # CLI
-    git
     wget
-    curl
     unzip
     zip
     p7zip
@@ -140,9 +137,7 @@
     gh
     rustup
 
-    # Shared development/runtime prerequisites
-    jdk21
-    socat
+    # System utilities
     iproute2
     util-linux
 
@@ -164,7 +159,6 @@
     ifuse
 
     # Shell utils
-    ripgrep
     fd
 
     # Network diagnostics
@@ -172,7 +166,6 @@
     iftop
     nload
     nethogs
-    tcpdump
     iperf3
 
     # Wayland wallpaper daemon for hyprland.conf's exec-once
@@ -199,7 +192,7 @@
     # bundles a fossilized Electron 11/Chrome 87 that Notion's web app now
     # refuses to load ("browser is not compatible") - and it's stuck there,
     # nixpkgs-unstable pins the same dead upstream release. chromium here
-    # exists to run it as a `--app=` window instead (see hosts/*/home.nix's
+    # exists to run it as a `--app=` window instead (see hosts/home.nix's
     # xdg.desktopEntries.notion) - an actually-maintained browser engine.
     chromium
 
@@ -241,7 +234,6 @@
     # use). The maintainer floated this exact one-line change in #20 as
     # Upstream merged the aggregate control URL fix in 0.99.0 (benzea/gnome-network-displays#20).
     
-    ffmpeg
     libheif
     (gnome-network-displays.overrideAttrs (old: {
       postPatch = (old.postPatch or "") + ''

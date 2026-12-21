@@ -27,7 +27,7 @@ in
   # to the Windows partition, unlike tools that go the other direction via
   # chntpw/reged) and only ever writes into /var/lib/bluetooth - the actual
   # Windows mount (with its host-specific partition UUID) lives in the
-  # host's own config, not here; see hosts/laptop/default.nix.
+  # host's own config, not here; see hosts/default.nix.
   systemd.services.windows-bt-sync = {
     description = "Sync Bluetooth LE/classic pairing keys from Windows into BlueZ";
     after = [ "bluetooth.service" ];

@@ -1,12 +1,12 @@
-{ config, pkgs, ... }:
+{ config, pkgs, windowsIntegration, ... }:
 
 {
   home.username = "nanixtus";
   home.homeDirectory = "/home/nanixtus";
 
-  imports = [ (import ../writable-config.nix { laptop = true; }) ];
+  imports = [ (import ./writable-config.nix { inherit windowsIntegration; }) ];
 
-  xdg.configFile."wallpapers/matrix.png".source = ../../home/wallpapers/matrix.png;
+  xdg.configFile."wallpapers/matrix.png".source = ../home/wallpapers/matrix.png;
   xdg.configFile."containers/policy.json".text = builtins.toJSON {
     default = [{ type = "reject"; }];
     transports = {
@@ -71,11 +71,12 @@
         if command -v fastfetch >/dev/null; then fastfetch; fi
         echo
         echo 'Recuerda los comandos de actualización programados:'
-        echo '  ~/nixos-config/actualizar --host laptop                         — Actualizar aplicaciones seleccionadas'
-        echo '  ~/nixos-config/actualizar --host laptop --todo                  — Actualizar todo el flake'
-        echo '  ~/nixos-config/actualizar --host laptop --comprobar             — Verificar sin actualizar'
-        echo '  ~/nixos-config/actualizar --host laptop --comprobar --aplicar   — Activar la configuración revisada'
-        echo '  ~/nixos-config/actualizar --host laptop --restaurar ID          — Recuperar un respaldo'
+        echo '  ~/nixos-config/actualizar --detectar              — Detectar hardware sin activar'
+        echo '  ~/nixos-config/actualizar                         — Actualizar aplicaciones seleccionadas'
+        echo '  ~/nixos-config/actualizar --todo                  — Actualizar todo el flake'
+        echo '  ~/nixos-config/actualizar --comprobar             — Verificar sin actualizar'
+        echo '  ~/nixos-config/actualizar --comprobar --aplicar   — Activar la configuración revisada'
+        echo '  ~/nixos-config/actualizar --restaurar ID          — Recuperar un respaldo'
         echo
       fi
 
@@ -109,7 +110,7 @@
   # antigravity-nix input), so its pin goes stale between manual `nix flake
   # update` runs. This checks daily, bumps just that input, and commits
   # flake.lock if it changed - lock update only, no rebuild. Review and run
-  # `nixos-rebuild switch` yourself when you want the new version applied.
+  # `~/nixos-config/actualizar --comprobar --aplicar` yourself when you want the new version applied.
   # Requires the linger tmpfiles rule in modules/core/users.nix so the timer
   # fires even when nanixtus isn't logged in.
   systemd.user.services.flake-lock-update-antigravity = {
@@ -136,7 +137,7 @@
         if ! ${pkgs.git}/bin/git diff --quiet -- flake.lock; then
           ${pkgs.git}/bin/git add flake.lock
           ${pkgs.git}/bin/git commit -m "Update flake.lock (antigravity-nix)"
-          echo "flake.lock updated and committed - run nixos-rebuild switch to apply"
+          echo "flake.lock updated and committed - run ~/nixos-config/actualizar --comprobar --aplicar to apply"
         else
           echo "antigravity-nix already up to date"
         fi

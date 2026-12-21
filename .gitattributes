@@ -1,4 +1,8 @@
+/.gitattributes text eol=lf
 *.nix text eol=lf
 flake.lock text eol=lf
 /actualizar text eol=lf
 /home/hypr/hyprland.lua text eol=lf
+/modules/hardware/*.py text eol=lf
+/modules/hardware/npu-models.json text eol=lf
+/hosts/kwallet-expiry.py text eol=lf

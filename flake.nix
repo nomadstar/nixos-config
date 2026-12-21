@@ -119,6 +119,9 @@
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
           hash = "sha256-5yY+cpDViH/u77obEYEMad7b74pNgxIN66x/CzBc2RE=";
         };
+        extraInstallCommands = ''
+          ln -s ${pkgs.appimageTools.extract { inherit pname version src; }}/resources/bin/orca-ide "$out/bin/orca-ide"
+        '';
         meta = {
           description = "Orca agent development environment (runs AI coding agents side by side)";
           homepage = "https://www.onorca.dev/";
@@ -349,43 +352,48 @@
           '';
         };
 
-      # GPU policy for AI devShell: AMD -> ROCm, NVIDIA -> CUDA, Intel -> Vulkan; CPU-only is forbidden
-      mkAiShell =
-        {
-          gpu ? "none",
-          extraShells ? [ ],
-          cloudAgents ? [ ],
-        }:
-        let
-          ollamaPkg =
-            if gpu == "amd" then
-              pkgsUnfree.callPackage ./modules/core/ollama-bin.nix { rocm = true; }
-            else if gpu == "nvidia" then
-              pkgsUnfree.callPackage ./modules/core/ollama-bin.nix { }
-            else if gpu == "intel" then
-              pkgsUnstable.ollama-vulkan
-            else
-              throw "mkAiShell: GPU/NPU backend required for ollama (got gpu = \"${gpu}\"); CPU-only execution is forbidden.";
+      tools = import ./modules/hardware/tools.nix { inherit pkgs; };
+      inventory = builtins.getEnv "NANIXOS_HARDWARE";
+      mkSystem = machine: nixpkgs.lib.nixosSystem {
+        inherit system;
+        specialArgs = {
+          inherit pkgsUnstable codebaseMemoryMcp machine;
+          sone = sonePkg;
+        };
+        modules = [
+          ./hosts
+          sops-nix.nixosModules.sops
+          home-manager.nixosModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.backupFileExtension = "hm-backup";
+            home-manager.extraSpecialArgs = {
+              inherit nvimConfig;
+              windowsIntegration = machine.mounts."/" == "250d006f-e9c4-4e78-beaa-e14230329b51";
+            };
+            home-manager.users.nanixtus = import ./hosts/home.nix;
+          }
+          windscribe.nixosModules.windscribe
+          { services.windscribe.enable = true; }
+          omdrop-owl.nixosModules.default
+          { services.omdrop-owl.enable = true; }
+        ] ++ pkgs.lib.optionals machine.gfx1200 [
+          ((import ./modules/services/comfyui-profile.nix).outputs {
+            self = { };
+            inherit comfyui-nix;
+          }).nixosModules.default
+          { services.comfyui.enable = true; }
+        ];
+      };
 
-          gpuPackages =
-            if gpu == "amd" then
-              (with pkgs; [
-                rocmPackages.rocminfo
-                rocmPackages.rocm-smi
-              ])
-            else if gpu == "nvidia" then
-              (with pkgsUnfree; [
-                cudaPackages.cudatoolkit
-                cudaPackages.cuda_nvcc
-              ])
-            else
-              [ ];
-        in
+      # The active NixOS service supplies the matching Ollama CLI.
+      mkAiShell = { extraShells, agentTools }:
         pkgs.mkShell {
           name = "ai-devshell";
           inputsFrom = extraShells;
           packages =
-            [ orcaPkg copilotPkg ]
+            [ copilotPkg ]
             ++ (with pkgs; [
               python311
               dotnet-sdk
@@ -395,6 +403,7 @@
               claude-code.packages.${system}.default
               antigravity-nix.packages.${system}.google-antigravity-cli
               jdk21
+              ripgrep
               nodejs
               yarn
               bun
@@ -404,14 +413,12 @@
               pandoc
             ])
             ++ [
-              ollamaPkg
               pkgsUnstable.opencode
               codexPkg
               hermesPkg
               hermesOllama
             ]
-            ++ cloudAgents
-            ++ gpuPackages;
+            ++ agentTools;
 
           shellHook = ''
             export LD_LIBRARY_PATH="${pkgs.libgbm}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
@@ -435,9 +442,9 @@
       # 3. STANDALONE PACKAGES
       # ========================================================================
       packages.${system} = {
+        detect-hardware = tools.detectHardware;
         codex = codexPkg;
         hermes-ollama = hermesOllama;
-        orca = orcaPkg;
         sone = sonePkg;
         default = sonePkg;
       };
@@ -445,62 +452,11 @@
       # ========================================================================
       # 4. NIXOS SYSTEM CONFIGURATIONS
       # ========================================================================
-      nixosConfigurations = {
-        # Desktop (AMD Ryzen / AMD Radeon RX 9060 XT)
-        desktop = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            inherit pkgsUnstable codebaseMemoryMcp;
-            sone = sonePkg;
-          };
-          modules = [
-            ./hosts/desktop/default.nix
-            # Local restricted ROCm profile: localhost, no Manager/custom nodes.
-            ((import ./modules/services/comfyui-profile.nix).outputs {
-              self = { };
-              inherit comfyui-nix;
-            }).nixosModules.default
-            { services.comfyui.enable = true; }
-            sops-nix.nixosModules.sops
-            home-manager.nixosModules.home-manager
-            {
-              home-manager.useGlobalPkgs = true;
-              home-manager.useUserPackages = true;
-              home-manager.backupFileExtension = "hm-backup";
-              home-manager.extraSpecialArgs = { inherit nvimConfig; };
-              home-manager.users.nanixtus = import ./hosts/desktop/home.nix;
-            }
-            windscribe.nixosModules.windscribe
-            { services.windscribe.enable = true; }
-            omdrop-owl.nixosModules.default
-            { services.omdrop-owl.enable = true; }
-          ];
-        };
-
-        # Laptop (Intel / NVIDIA GeForce RTX 2050 Prime)
-        laptop = nixpkgs.lib.nixosSystem {
-          inherit system;
-          specialArgs = {
-            inherit pkgsUnstable codebaseMemoryMcp;
-            sone = sonePkg;
-          };
-          modules = [
-            ./hosts/laptop/default.nix
-            sops-nix.nixosModules.sops
-            home-manager.nixosModules.home-manager
-            {
-              home-manager.useGlobalPkgs = true;
-              home-manager.useUserPackages = true;
-              home-manager.backupFileExtension = "hm-backup";
-              home-manager.extraSpecialArgs = { inherit nvimConfig; };
-              home-manager.users.nanixtus = import ./hosts/laptop/home.nix;
-            }
-            windscribe.nixosModules.windscribe
-            { services.windscribe.enable = true; }
-            omdrop-owl.nixosModules.default
-            { services.omdrop-owl.enable = true; }
-          ];
-        };
+      # Pure callers can supply a recorded inventory. Only the updater reads
+      # live hardware, passing its snapshot explicitly across the Nix boundary.
+      lib.mkSystem = mkSystem;
+      nixosConfigurations = pkgs.lib.optionalAttrs (inventory != "") {
+        nanixos = mkSystem (builtins.fromJSON inventory);
       };
 
       # Optional, on-demand tool sets: `nix develop .#<name>`. Nothing here
@@ -510,28 +466,20 @@
         # environment; named shells only add to it through inputsFrom.
         default = browserAgent;
 
-        # desktop's GPU: AMD Radeon RX 9060 XT (Navi 44), amdgpu driver -> ROCm.
-        # extraShells = [ browserAgent camoufox ] fuses cvbrowser/playwright-mcp/curl
-        # and camoufox (Firefox anti-detect engine + Qt GUI) into this same shell
-        # instance (see mkAiShell's inputsFrom comment above) - `rec` makes this
-        # a valid forward reference to `browserAgent` and `camoufox`, defined
-        # further down in this same attrset; Nix attrsets are lazily bound so
-        # definition order here doesn't matter.
         ai = mkAiShell {
-          gpu = "amd";
           extraShells = [ browserAgent camoufox ];
-          cloudAgents = with pkgsUnfree; [
+          agentTools = with pkgsUnfree; [
+            orcaPkg
             cursor-cli
             kiro-cli
-            (agentBinary "cline" "cline" "3.0.77"
-              "sha512-DKKjsAr1sbZTdgWMdEQ2/BjYbrqA64T1iRalFkMdjQ3MyCJ7DgfULKrSBCkgmjVVicxqI6nCxKL42TCf2pcfpg==")
             (agentBinary "kilo" "kilocode" "7.10.0"
               "sha512-ne9xkys3Xf/91vTFAufJ8L9FTJuTazxPrkj9KtEys2pU6arhPJgD6tyqt6vbVBUqKpJsFfX1aTVCsH+RFxKOnw==")
           ];
         };
 
-        # laptop's GPU: NVIDIA GeForce RTX 2050 (Ampere, GA107) -> CUDA.
-        ai-laptop = mkAiShell { gpu = "nvidia"; extraShells = [ browserAgent camoufox ]; };
+        cuda = pkgs.mkShell {
+          packages = with pkgsUnfree.cudaPackages; [ cudatoolkit cuda_nvcc ];
+        };
 
         # ComfyUI with ROCm acceleration for the desktop's AMD Radeon GPU.
         # Runtime data (models, custom nodes, inputs, and outputs) remains
@@ -663,7 +611,7 @@
         # prebuilt manylinux pip wheels. Their compiled extensions hardcode
         # a standard-distro dynamic linker path that doesn't exist on
         # NixOS - modules/core/packages.nix's nix-ld fixes that system-wide, and
-        # modules/hardware/nvidia-prime.nix (laptop-only) exports
+        # modules/hardware/nvidia-prime.nix exports
         # LD_LIBRARY_PATH so they can also find the actual GPU driver's
         # libcuda.so.1. With both in place a plain venv + pip install just
         # works, no FHS/chroot layer needed here (an earlier buildFHSEnv
@@ -672,11 +620,7 @@
         # bash - breaks `nix develop -c CMD`; not needed once nix-ld covers
         # the same problem at the system level instead).
         #
-        # NVIDIA-only (laptop's RTX 2050, Ampere/GA107) - there's no ROCm
-        # equivalent to RAPIDS, so unlike `ai`/`ai-laptop` there's just one
-        # variant, and it does nothing useful run from the desktop (no
-        # NVIDIA GPU there, so no libcuda.so to find - nix-ld itself is
-        # host-agnostic, but that half alone isn't enough).
+        # RAPIDS requires an NVIDIA GPU.
         #
         # First use, inside `nix develop .#rapids`:
         #   python3 -m venv ~/.venvs/rapids && source ~/.venvs/rapids/bin/activate
@@ -735,59 +679,17 @@
           '';
         };
 
-        # GUI editors/IDEs plus the build/JS toolchain, kept out of the ai
-        # devShell (and off the system entirely) since they're heavy/version-
-        # sensitive per-project and only needed on demand. vscode is unfree,
-        # hence pkgsUnfree instead of pkgs here. nodejs bundles npm.
-        #
-        # inputsFrom pulls rapids in too (packages + its shellHook, which
-        # mkShell concatenates from every inputsFrom entry) - both are dev
-        # tool sets, and `nix develop .#developer && ..#rapids` doesn't
-        # combine environments (the second only starts once you exit the
-        # first), so this is the one-shell way to get both VSCode/build
-        # tooling and RAPIDS/CUDA in the same session. rapids itself stays
-        # around unchanged for a lighter, faster shell when the editors
-        # aren't needed.
-        #
-        # Also carries desktop's AMD HIP/ROCm compile toolchain (clr,
-        # hipcc) alongside rapids' CUDA packages - the two vendors' tool-
-        # chains don't collide (distinct package names/paths), so one
-        # shell covers both compiling HIP kernels for the desktop's RX
-        # 9060 XT (gfx1200) and running RAPIDS against the laptop's NVIDIA
-        # dGPU, whichever host you're actually on.
         developer = pkgs.mkShell {
           name = "developer-devshell";
-          inputsFrom = [ rapids ];
           packages = [
             pkgsUnfree.vscode
             antigravity-nix.packages.${system}.google-antigravity-ide
-          ] ++ (with pkgs; [ gcc cmake ninja pkg-config nodejs yarn bun pnpm jdk21 dotnet-sdk ]) ++ (with pkgs.rocmPackages; [
-            # Minimal HIP compile+run toolchain for desktop's AMD Radeon RX
-            # 9060 XT (gfx1200) - `clr` is the HIP runtime/ROCclr (also
-            # installs the HIP headers and its own patched clang toolchain
-            # under $out/llvm) and `hipcc` is the compiler driver that
-            # invokes it. rocminfo/rocm-smi are already on PATH system-wide
-            # via modules/hardware/amdgpu.nix on desktop - listed again
-            # here too since they're tiny and this shell should be usable
-            # to validate them on its own. Deliberately not pulling in
-            # rocBLAS/MIOpen/rccl/etc - those are per-framework libraries
-            # (PyTorch-ROCm et al. pull their own), not needed just to
-            # build and run a HIP kernel.
-            clr
-            hipcc
-            rocminfo
-            rocm-smi
-          ]);
-          shellHook = ''
-            # Pin every hipcc invocation to gfx1200 (desktop's RX 9060 XT)
-            # instead of relying on hipcc's runtime `amdgpu-arch` autodetect
-            # - keeps builds reproducible (same output regardless of GPU
-            # state/permissions at compile time) and avoids accidentally
-            # compiling fat multi-arch binaries. Harmless on the laptop -
-            # it just never invokes hipcc there.
-            export HIP_PLATFORM=amd
-            export HIPCC_COMPILE_FLAGS_APPEND="--offload-arch=gfx1200"
-          '';
+          ] ++ (with pkgs; [ gcc cmake ninja pkg-config ripgrep nodejs yarn bun pnpm jdk21 dotnet-sdk ]);
+        };
+
+        hip = pkgs.mkShell {
+          packages = with pkgs.rocmPackages; [ clr hipcc rocminfo rocm-smi ];
+          shellHook = "export HIP_PLATFORM=amd";
         };
 
         # LaTeX editing/compiling, plus the Python (Jinja2/PyYAML) toolchain
@@ -964,7 +866,7 @@
         #     { "mcpServers": { "playwright": {
         #         "serverUrl": "http://127.0.0.1:8931/mcp" } } }
         #
-        # Fused into `ai`/`ai-laptop` above via inputsFrom (mkAiShell's
+        # Fused into `ai` above via inputsFrom (mkAiShell's
         # `extraShells` argument), so `nix develop .#ai` alone already has
         # `cvbrowser` on PATH next to codex/claude-code/agy - no separate
         # `nix develop .#browserAgent` shell needed for normal use. Kept as
@@ -987,16 +889,18 @@
       # ========================================================================
       # 6. CHECKS & TESTS (`nix flake check`)
       # ========================================================================
-      checks.${system}.gpu-classify =
-        pkgs.runCommand "gpu-classify-tests" { } ''
-          ${pkgs.writeShellApplication {
-            name = "detect-gpu-selftest";
-            text =
-              builtins.readFile ./modules/hardware/gpu-classify.sh
-              + "\n"
-              + builtins.readFile ./modules/hardware/gpu-classify-test.sh;
-          }}/bin/detect-gpu-selftest
-          touch $out
+      checks.${system} = {
+        hardware = pkgs.runCommand "hardware-tests" {} ''
+          cp ${./modules/hardware/detect_hardware.py} detect_hardware.py
+          cp ${./modules/hardware/test_detection.py} test_detection.py
+          cp ${./modules/hardware/npu-models.json} npu-models.json
+          ${pkgs.python3}/bin/python3 -B test_detection.py
+          touch "$out"
         '';
+        gpu-classify = pkgs.runCommand "gpu-classify-tests" {} ''
+          ${tools.detectGpuSelftest}/bin/detect-gpu-selftest
+          touch "$out"
+        '';
+      };
     };
 }

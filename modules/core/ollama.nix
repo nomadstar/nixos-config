@@ -1,4 +1,4 @@
-{ config, lib, pkgs, ... }:
+{ config, lib, pkgs, machine, ... }:
 
 let
   gpuBackend = config.hardwareProfile.gpu.computeBackend; # "rocm" on desktop, "cuda" on laptop
@@ -11,7 +11,7 @@ let
     pkgs.ollama-vulkan
   ];
 
-  # Verify the expected GPU/NPU device nodes exist before starting Ollama.
+  # Verify the expected GPU device nodes exist before starting Ollama.
   requireAccelScript = pkgs.writeShellScript "ollama-require-accel" ''
     set -eu
     case "${toString gpuBackend}" in
@@ -28,13 +28,13 @@ let
         fi
         ;;
       intel)
-        if ! ls /dev/dri/renderD* >/dev/null 2>&1 && ! ls /dev/accel/accel* >/dev/null 2>&1; then
-          echo "ERROR: Intel GPU/NPU device (/dev/dri/renderD* or /dev/accel/accel*) not available. Refusing to start Ollama on CPU." >&2
+        if ! ls /dev/dri/renderD* >/dev/null 2>&1; then
+          echo "ERROR: Intel GPU device (/dev/dri/renderD*) not available. Refusing to start Ollama on CPU." >&2
           exit 1
         fi
         ;;
       *)
-        echo "ERROR: No GPU/NPU compute backend configured (${toString gpuBackend}). Refusing to start Ollama on CPU." >&2
+        echo "ERROR: No GPU compute backend configured (${toString gpuBackend}). Refusing to start Ollama on CPU." >&2
         exit 1
         ;;
     esac
@@ -66,7 +66,7 @@ let
       case "$line" in
         *'msg="inference compute"'*library=cpu*|*'no compatible GPUs were discovered'*)
           if [ "$gpu_ok" -eq 0 ]; then
-            echo "FATAL: Ollama fell back to CPU (no GPU/NPU inference backend active). Aborting." >&2
+            echo "FATAL: Ollama fell back to CPU (no GPU inference backend active). Aborting." >&2
             kill -TERM "$ollama_pid" 2>/dev/null || true
             wait "$ollama_pid" 2>/dev/null || true
             exit 1
@@ -85,11 +85,11 @@ in
   assertions = lib.optionals config.services.ollama.enable [
     {
       assertion = gpuBackend != null && builtins.elem gpuBackend allowedBackends;
-      message = "services.ollama requires a GPU or NPU compute backend (hardwareProfile.gpu.computeBackend must be \"rocm\", \"cuda\", or \"intel\"); CPU-only execution is forbidden (got: ${toString gpuBackend}).";
+      message = "services.ollama requires a GPU compute backend (hardwareProfile.gpu.computeBackend must be \"rocm\", \"cuda\", or \"intel\"); CPU-only execution is forbidden (got: ${toString gpuBackend}).";
     }
     {
       assertion = builtins.elem config.services.ollama.package acceleratedPackages;
-      message = "services.ollama.package must be an accelerated GPU/NPU build (ollama-rocm-bin, ollama-cuda-bin, or ollama-vulkan); CPU-only execution is forbidden.";
+      message = "services.ollama.package must be an accelerated GPU build (ollama-rocm-bin, ollama-cuda-bin, or ollama-vulkan); CPU-only execution is forbidden.";
     }
     {
       assertion = (config.services.ollama.environmentVariables.OLLAMA_LLM_LIBRARY or "") != "cpu";
@@ -98,18 +98,18 @@ in
   ];
 
   services.ollama = {
-    enable = lib.mkDefault true;
+    enable = lib.mkDefault (gpuBackend != null);
     host = lib.mkDefault "0.0.0.0";
     port = lib.mkDefault 11434;
     # Hermes requires at least 64K context; leave GPU memory allocation to Ollama.
-    environmentVariables = { OLLAMA_CONTEXT_LENGTH = "65536"; } // lib.optionalAttrs (gpuBackend == "rocm") {
+    environmentVariables = { OLLAMA_CONTEXT_LENGTH = "65536"; } // lib.optionalAttrs (gpuBackend == "rocm" && machine.gfx1200) {
       HSA_OVERRIDE_GFX_VERSION = "12.0.0";
     };
 
-    # Dynamically select GPU/NPU accelerated package based on host computeBackend:
+    # Dynamically select GPU accelerated package based on host computeBackend:
     # desktop (AMD) -> rocmPackage
     # laptop (NVIDIA) -> cudaPackage
-    # intel (GPU/NPU) -> pkgs.ollama-vulkan
+    # intel (GPU) -> pkgs.ollama-vulkan
     # CPU-only fallback is forbidden and rejected by assertions above.
     package = lib.mkDefault (
       if gpuBackend == "rocm" then
@@ -123,13 +123,11 @@ in
     );
 
     # For AMD RDNA 4 (Radeon RX 9060 XT, gfx1200 on desktop):
-    rocmOverrideGfx = lib.mkIf (gpuBackend == "rocm") (lib.mkDefault "12.0.0");
+    rocmOverrideGfx = lib.mkIf (gpuBackend == "rocm" && machine.gfx1200) (lib.mkDefault "12.0.0");
   };
 
   systemd.services.ollama.serviceConfig = lib.mkIf config.services.ollama.enable ({
     ExecStartPre = [ "${requireAccelScript}" ];
     ExecStart = lib.mkForce "${serveGpuOnlyScript}";
-  } // lib.optionalAttrs (gpuBackend == "intel") {
-    DeviceAllow = [ "char-accel" ];
   });
 }
