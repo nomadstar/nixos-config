@@ -1,14 +1,18 @@
-# Clave pública de KWallet
+# Claves públicas de KWallet
 
-`kwallet-public.asc` contiene la identidad pública elegida y la subclave de
-cifrado. La clave privada permanece en el llavero local de GnuPG. Guarda una
+Cada archivo `*.asc` contiene la identidad pública y la subclave de cifrado de
+una clave. Genera o actualiza esos archivos con `./actualizar --gpg`, que
+exporta las claves privadas locales de forma mínima y luego tú haces commit.
+Para retirar una clave, revócala con GnuPG, vuelve a ejecutar `--gpg` y
+conserva el archivo; el aviso diario detecta las claves revocadas. Si ya no
+la necesitas en el repositorio, borra su `.asc`. La clave privada permanece en el llavero local de GnuPG. Guarda una
 copia de seguridad cifrada de la clave privada fuera del equipo. La frase de
 contraseña por sí sola no permite reconstruirla.
 
 ## Avisos
 
 En cada equipo, el servicio de usuario `kwallet-expiry` comprueba
-la huella de la clave pública del repositorio contra el llavero local al
+la huella de cada clave pública del repositorio (solo si su mitad privada existe en ese equipo) contra el llavero local al
 iniciar Hyprland y cada día a las 12:00. Mako muestra avisos desde 30 días
 antes del primer vencimiento de la clave principal o sus subclaves de cifrado.
 

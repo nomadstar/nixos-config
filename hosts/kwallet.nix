@@ -29,7 +29,7 @@ in
     path = [ pkgs.gnupg pkgs.libnotify ];
     serviceConfig = {
       Type = "oneshot";
-      ExecStart = "${pkgs.python3}/bin/python3 ${./kwallet-expiry.py} ${../keys/kwallet-public.asc}";
+      ExecStart = "${pkgs.python3}/bin/python3 ${./kwallet-expiry.py} ${../keys}";
     };
   };
   systemd.user.timers.kwallet-expiry = {

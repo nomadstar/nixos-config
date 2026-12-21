@@ -72,6 +72,7 @@
         echo
         echo 'Recuerda los comandos de actualización programados:'
         echo '  ~/nixos-config/actualizar --detectar              — Detectar hardware sin activar'
+        echo '  ~/nixos-config/actualizar --gpg                   — Exportar tus claves GPG públicas a keys/'
         echo '  ~/nixos-config/actualizar                         — Actualizar aplicaciones seleccionadas'
         echo '  ~/nixos-config/actualizar --todo                  — Actualizar todo el flake'
         echo '  ~/nixos-config/actualizar --comprobar             — Verificar sin actualizar'

@@ -8,6 +8,7 @@ usage() {
   cat <<'HELP'
 ./actualizar [--todo | --comprobar | --restaurar ID]
              [--aplicar [--perfiles]]
+./actualizar --gpg
 Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --todo        Actualiza todas las entradas, Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
               Construye las devShells compatibles con el hardware seleccionado.
@@ -15,11 +16,13 @@ Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --restaurar   Recupera los archivos del respaldo indicado y los valida.
 --aplicar     Activa con sudo. Si cambia NVIDIA o CBM, aplica al reiniciar.
 --perfiles    Actualiza también el perfil personal de Nix.
+--gpg         Exporta a keys/ las claves públicas de tus claves GPG privadas locales.
 --detectar    Inspecciona el equipo y muestra las decisiones sin actualizar ni activar.
 HELP
 }
 
 detectOnly=false
+gpgOnly=false
 mode=apps
 apply=false
 profiles=false
@@ -28,6 +31,7 @@ while (($#)); do
   case $1 in
     --help|-h) usage; exit 0 ;;
     --detectar) detectOnly=true ;;
+    --gpg) gpgOnly=true ;;
     --aplicar) apply=true ;;
     --perfiles) profiles=true ;;
     --todo|--comprobar|--restaurar)
@@ -42,6 +46,41 @@ while (($#)); do
   shift
 done
 if $profiles && ! $apply; then usage >&2; exit 2; fi
+if $gpgOnly && { $detectOnly || $apply || [[ $mode != apps ]]; }; then usage >&2; exit 2; fi
+
+if $gpgOnly; then
+  # Solo se exportan claves públicas mínimas. Las privadas no salen del llavero.
+  mkdir -p keys
+  mapfile -t fingerprints < <(gpg --list-secret-keys --with-colons |
+    awk -F: '$1 == "sec" { wanted = 1; next } wanted && $1 == "fpr" { print $10; wanted = 0 }')
+  if ((${#fingerprints[@]} == 0)); then
+    echo "No hay claves GPG privadas en este equipo." >&2
+    exit 1
+  fi
+  for fingerprint in "${fingerprints[@]}"; do
+    target=keys/$fingerprint.asc
+    # Conserva el nombre de un archivo existente con la misma huella.
+    for file in keys/*.asc; do
+      [[ -f $file ]] || continue
+      if [[ $(gpg --show-keys --with-colons "$file" | awk -F: '$1 == "fpr" { print $10; exit }') == "$fingerprint" ]]; then
+        target=$file
+        break
+      fi
+    done
+    temporary=$(mktemp "keys/.export-XXXXXX")
+    gpg --armor --export-options export-minimal --export "$fingerprint" > "$temporary"
+    if [[ -f $target ]] && cmp -s "$temporary" "$target"; then
+      rm -f "$temporary"
+      echo "Sin cambios: $target"
+    else
+      mv "$temporary" "$target"
+      echo "Exportada: $target"
+    fi
+    gpg --list-keys --keyid-format long "$fingerprint" | sed 's/^/  /'
+  done
+  echo "Revisa y sube los cambios con git add keys && git commit."
+  exit 0
+fi
 
 if $detectOnly; then
   exec nix run --no-update-lock-file .#detect-hardware

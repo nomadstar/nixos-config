@@ -1,5 +1,6 @@
-"""Notify about the local KWallet key, using only public GnuPG records."""
+"""Notify about local KWallet keys, using only public GnuPG records."""
 from datetime import date, datetime
+from pathlib import Path
 import subprocess
 import sys
 
@@ -32,12 +33,25 @@ def reminder(rows, today):
     return f"Tu clave GPG vence el {when} (en {days} días). {action}"
 
 
+def fingerprint(path):
+    return next(r[9] for r in records("--show-keys", str(path)) if r[0] == "fpr")
+
+
 if __name__ == "__main__":
-    fingerprint = next(r[9] for r in records("--show-keys", sys.argv[1]) if r[0] == "fpr")
-    try:
-        message = reminder(records("--list-keys", fingerprint), date.today())
-    except subprocess.CalledProcessError:
-        message = "No se pudo consultar la clave GPG de KWallet. Revisa gpg --list-secret-keys."
-    if message:
-        subprocess.run(["notify-send", "-a", "KWallet", "-u", "critical",
-                        "KWallet · Clave GPG", message], check=True)
+    # Accepts one key file or a directory of *.asc files. Keys without a
+    # private half on this machine belong to other installations: skip them.
+    target = Path(sys.argv[1])
+    files = sorted(target.glob("*.asc")) if target.is_dir() else [target]
+    for path in files:
+        fpr = fingerprint(path)
+        try:
+            records("--list-secret-keys", fpr)
+        except subprocess.CalledProcessError:
+            continue
+        try:
+            message = reminder(records("--list-keys", fpr), date.today())
+        except subprocess.CalledProcessError:
+            message = "No se pudo consultar la clave GPG de KWallet. Revisa gpg --list-secret-keys."
+        if message:
+            subprocess.run(["notify-send", "-a", "KWallet", "-u", "critical",
+                            "KWallet · Clave GPG", message], check=True)
