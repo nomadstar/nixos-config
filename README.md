@@ -28,7 +28,7 @@ nixos-config/
 │   └── oh-my-posh-matrix.json
 ├── modules/
 │   ├── hardware/             Inventory, GPU selection and NPU support
-│   ├── core/                 Shared across all hosts.
+│   ├── core/                 Shared by every machine.
 │   │   ├── nix.nix           experimental-features (flakes, nix-command)
 │   │   ├── boot.nix          GRUB (green/black Matrix colors) / Plymouth / UEFI / os-prober
 │   │   ├── networking.nix    NetworkManager, sshd
@@ -53,7 +53,7 @@ nixos-config/
 │       │                      below - cage can't do this)
 │       ├── matrix-cursors.nix Green cursor theme, built by recoloring
 │       │                      capitaine-cursors' SVGs before the normal build
-│       ├── monitors.nix      host-specific NixOS-level monitor hook (currently a
+│       ├── monitors.nix      machine-specific NixOS-level monitor hook (currently a
 │       │                      no-op; actual monitor layout lives in
 │       │                      home/hypr/monitors.conf, applied via Home Manager)
 │       ├── hypremoji.nix     HyprEmoji package wiring (see hypremoji/)
@@ -163,9 +163,14 @@ Activation uses the exact tested store path. No generated host files
 are committed. For a review on another machine, pass a recorded inventory
 to the builder and **do not activate** that output there.
 
+There is a single configuration for every machine, so `actualizar` has no
+`--host` option (the old `desktop` and `laptop` outputs no longer exist).
+Differences between machines come from the detected inventory and the
+installation checks below.
+
 The [system module](hosts/default.nix) checks known root, EFI and home
-UUIDs. The original workstation retains KWallet and its kernel policy.
-The Victus installation retains KeePassXC, the read-only Windows mount,
+UUIDs. Every machine uses KWallet. The original workstation retains its
+kernel policy. The Victus installation retains the read-only Windows mount,
 Bluetooth synchronization and casting rules. These choices follow the
 installation even if a GPU changes. Review secrets and credentials before
 adding a machine.
@@ -225,7 +230,8 @@ the user profile. Orca updates with the AI shell. Run
 
 ### Recovering an update
 
-Backups from the old split-host layout need the matching Git revision.
+Backups made before the hosts were unified (when `actualizar` took `--host`)
+need the matching Git revision.
 Before updating or restoring, the script backs up `flake.nix`, `flake.lock`,
 `modules/core/ollama-bin.nix`, `modules/desktop/hypremoji/package.nix` and
 its adjacent `Cargo.lock`. Restoring a backup created before Ollama was
@@ -402,8 +408,9 @@ Run `hermes --version` and `hermes doctor` in the AI shell.
 Use `hermes` for the user's configured provider. Use `hermes-ollama` to
 start a chat through `http://127.0.0.1:11434/v1` for that session. The
 launcher passes through extra chat arguments and keeps the usual tools.
-The local launcher defaults to `gemma4:12b` on both hosts.
-Check available GPU memory before pulling the model on the laptop.
+The local launcher defaults to `gemma4:12b` on every machine.
+Check available GPU memory before pulling the model, especially on
+portable machines with a small discrete GPU.
 
 ```sh
 systemctl is-active ollama
@@ -421,12 +428,12 @@ nix run ~/nixos-config#hermes-ollama
 
 To use another installed model, set `HERMES_OLLAMA_MODEL` to the exact
 name from `ollama list` for that invocation. For example, the smaller
-model used in the [laptop test](#gpu-compatibility) can be selected with
+model used in the [RTX 2050 test](#gpu-compatibility) can be selected with
 `HERMES_OLLAMA_MODEL=qwen3.5:0.8b hermes-ollama` if installed.
 
 #### Automatic local fallback
 
-On the desktop, regular `hermes` sessions use the configured cloud provider
+On the Radeon workstation, regular `hermes` sessions use the configured cloud provider
 first. To reproduce the local fallback, merge the following keys into
 `~/.hermes/config.yaml`. Keep the existing top-level `model` block and
 any other providers. If `fallback_providers` already exists, append the
@@ -477,19 +484,19 @@ and use executable names in agent settings where possible. Absolute
 `git ls-files -- .gitignore .mcp.json` to identify tracked files and
 `git status --short --ignored -- .gitignore .mcp.json` to check local changes.
 This repository tracks both files. On 2026-12-18, importing an empty
-repository and creating an empty Orca worktree on the laptop produced
+repository and creating an empty Orca worktree on the Victus laptop produced
 neither file. The reported automatic generation remains unresolved.
 No automation was disabled.
 
 ### GPU compatibility
 
-| Host | AI shell | GPU | Ollama package |
+| Detected mode | AI shell | Example GPU | Ollama package |
 | --- | --- | --- | --- |
-| Laptop | `ai` | GeForce RTX 2050 | `ollama-cuda-bin` |
-| Desktop | `ai` | Radeon RX 9060 XT | `ollama-rocm-bin` |
+| `prime` / `nvidia` | `ai` | GeForce RTX 2050 (Victus laptop) | `ollama-cuda-bin` |
+| `radeon` / `apu-amd` | `ai` | Radeon RX 9060 XT (workstation) | `ollama-rocm-bin` |
 
 The [NixOS service](modules/core/ollama.nix) selects the backend from the
-host hardware profile, checks for GPU devices and rejects CPU-only startup.
+detected hardware profile (`./actualizar --detectar`), checks for GPU devices and rejects CPU-only startup.
 It requests a context length of 65,536 tokens. The [package definition](modules/core/ollama-bin.nix)
 uses precompiled Linux binaries from Ollama and adapts their libraries for
 NixOS. The ROCm build also includes the upstream ROCm archive. The CUDA
@@ -502,14 +509,14 @@ ollama ps
 journalctl -u ollama -b --no-pager | grep -Ei 'inference compute|offloaded|flash.att|KV buffer'
 ```
 
-**Laptop test on 2026-12-18.** Codex 0.179.0 ran in the former laptop shell. Hermes
+**Laptop test on 2026-12-18.** Codex 0.179.0 ran in the former laptop-only shell. Hermes
 1.0.7 reached Ollama 0.40.22 with `qwen3.5:0.8b`. Ollama reported 26/26
 layers on CUDA, 100% GPU placement and a 65,536-token context. Flash
 Attention activated automatically. The FP16 KV cache used 128 MiB.
 TurboQuant was not enabled. These measurements apply to that model and
 release.
 
-**Desktop test on 2026-12-20.** Ollama 0.40.25 ran `gemma4:12b` (Q4_K_M)
+**Workstation test on 2026-12-20.** Ollama 0.40.25 ran `gemma4:12b` (Q4_K_M)
 on the Radeon RX 9060 XT with 100% GPU placement and a 65,536-token
 context. The local Hermes chat returned `LOCAL_OK`. In a separate test
 profile, a simulated HTTP 429 quota error triggered the switch to
@@ -556,13 +563,29 @@ Green-on-black, applied consistently rather than in just one place:
 
 ## Desktop recovery
 
-### KWallet and GPG on the desktop
+### KWallet and GPG
 
-The [desktop wallet module](hosts/kwallet.nix) uses KDE's
+The [wallet module](hosts/kwallet.nix) is imported on every machine. It uses KDE's
 `ksecretd` for Secret Service and KWallet Manager for the graphical interface.
-The laptop still uses KeePassXC. Choose GPG when creating a desktop wallet.
+KeePassXC is no longer installed or started. Choose GPG when creating a wallet.
 Pinentry asks for the private key passphrase when needed. Browser extensions
-that communicate directly with KeePassXC require separate configuration.
+that talked directly to KeePassXC no longer apply.
+
+A new machine needs the private GPG key before the wallet can open. Import it
+from the offline USB backup with `gpg --import`, then compare the fingerprint
+with [keys/kwallet-public.asc](keys/kwallet-public.asc). The age recovery key
+for sops is stored in KWallet with a second copy on the USB drive.
+
+#### Migrating from KeePassXC
+
+The old database stays as a backup. Export it, import it into KWallet, verify
+the entries and wipe the export.
+
+```sh
+nix shell nixpkgs#keepassxc -c keepassxc-cli export ~/Contraseñas.kdbx > /tmp/kp.xml
+# Import in KWallet Manager or with secret-tool, check the entries, then:
+shred -u /tmp/kp.xml
+```
 
 Check the active provider and your encryption keys after signing in.
 
@@ -581,7 +604,7 @@ certificates, KDBX files or wallet data.
 
 ### Writable application settings
 
-Both hosts use [the shared Home Manager module](hosts/writable-config.nix)
+Every machine uses [the shared Home Manager module](hosts/writable-config.nix)
 to install writable preferences for nwg-displays, Hyprland, Hyprpaper,
 HyprEmoji, Alacritty, Waybar, Wofi, Mako, Neovim, Oh My Posh and desktop
 file associations. This allows applications to save settings such as
@@ -599,7 +622,7 @@ managed by Nix.
 
 On this machine Hyprland 0.57.2 generated a default Lua file while the old
 `hyprland.conf` was still present. Home Manager now installs
-[`hyprland.lua`](home/hypr/hyprland.lua) for both hosts. It reads the layout
+[`hyprland.lua`](home/hypr/hyprland.lua) on every machine. It reads the layout
 saved by nwg-displays in `~/.config/hypr/monitors.conf` on reload.
 
 Run these checks inside the graphical session.
@@ -659,7 +682,7 @@ briefly bound to a `hyprexpo` window-overview plugin
 Hyprland 0.52.2 on plugin load - `std::out_of_range` inside Hyprlang's own
 config parser, thrown before any of this repo's plugin config is even read -
 confirmed with a headless Hyprland run, not a config mistake on this repo's
-side. Fully reverted (`hyprland.conf`, and the per-host `nix-plugins.conf`
+side. Fully reverted (`hyprland.conf`, and the per-machine `nix-plugins.conf`
 generation that supplied the plugin's Nix store path). No overview binding
 exists right now; re-evaluate once nixpkgs' packaging catches up, or look at
 pinning a matching hyprexpo/Hyprland pair by hand.
@@ -720,7 +743,7 @@ the migration, per a preserve-behavior-first policy:
       actually applies)
 - [x] Shared hardware detection and a single AI shell for both machines
 - [x] Nerd Fonts (`modules/core/fonts.nix`: JetBrainsMono + symbols-only),
-      shared by both hosts
+      shared by every machine
 - [x] `nemo` (`modules/core/packages.nix`, with `services.gvfs.enable` for
       trash/mounts) - the `SUPER+W` keybinding now resolves to a real binary
 - [x] HyprEmoji (`modules/desktop/hypremoji.nix`, built from source - not in
@@ -764,14 +787,16 @@ the migration, per a preserve-behavior-first policy:
       READMEs - the theming that landed lives in `modules/core/boot.nix` and
       `home/` instead; either populate these directories for real or remove
       them
-- [ ] `laptop`'s age key was added to `.sops.yaml`, but `secrets/secrets.yaml`
+- [ ] The `host_laptop` age key is in `.sops.yaml`, but `secrets/secrets.yaml`
       itself still needs `sops updatekeys` run from a machine that can
-      already decrypt it (the desktop) before the laptop can actually read
-      `example_secret`
-- [x] Verify Hermes and Ollama inference on the laptop with CUDA
-- [x] Verify Hermes and Ollama on the desktop with ROCm using the
+      already decrypt it (the workstation) before the Victus laptop can
+      actually read `example_secret`
+- [x] Unify `desktop`/`laptop` into one `nanixos` configuration; `actualizar`
+      no longer takes `--host`
+- [x] Verify Hermes and Ollama inference on the Victus laptop with CUDA
+- [x] Verify Hermes and Ollama on the workstation with ROCm using the
       [GPU checks](#gpu-compatibility)
-- [ ] Verify PRIME offload for laptop graphics and OpenCL on the desktop
+- [ ] Verify PRIME offload for the Victus laptop graphics and OpenCL on the workstation
 - [ ] `modules/security` (network security, reverse engineering) as an
       opt-in NixOS module, distinct from the ad-hoc `pentest`/`sdr` devShells
       above

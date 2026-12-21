@@ -4,7 +4,7 @@ keys:
   # Personal recovery key, not tied to any host's lifecycle - lets a new
   # machine be onboarded (or secrets recovered) even if every existing host
   # is gone. Private half lives in ~/.config/sops/age/keys.txt, backed up
-  # in KeePassXC - never commit it.
+  # in KWallet plus an offline USB copy - never commit it.
   - &admin_nanixtus age1jslkcnzsl6qm547cn5a9u4qyfjz7d208n3k5lpy50hjls3ydk5zsznemy4
 
 creation_rules:

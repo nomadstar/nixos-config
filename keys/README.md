@@ -7,7 +7,7 @@ contraseña por sí sola no permite reconstruirla.
 
 ## Avisos
 
-En el equipo de escritorio, el servicio de usuario `kwallet-expiry` comprueba
+En cada equipo, el servicio de usuario `kwallet-expiry` comprueba
 la huella de la clave pública del repositorio contra el llavero local al
 iniciar Hyprland y cada día a las 12:00. Mako muestra avisos desde 30 días
 antes del primer vencimiento de la clave principal o sus subclaves de cifrado.

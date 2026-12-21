@@ -18,8 +18,8 @@ in {
     ../modules/desktop
     ../modules/hardware/rtl-sdr.nix
     ../modules/hardware/npu.nix
-  ] ++ lib.optional workstation ./kwallet.nix
-    ++ lib.optional victus ../modules/hardware/windows-bt-sync.nix
+    ./kwallet.nix
+  ] ++ lib.optional victus ../modules/hardware/windows-bt-sync.nix
     ++ lib.optional amd ../modules/hardware/amdgpu.nix
     ++ lib.optional cuda ../modules/hardware/nvidia-prime.nix
     ++ lib.optional machine.backlight ../modules/hardware/backlight.nix;
@@ -68,8 +68,7 @@ in {
   nix.settings = lib.mkIf portable { max-jobs = 2; cores = 4; };
   boot.extraModprobeConfig = lib.mkIf machine.mt7921 "options mt7921_common disable_clc=1";
 
-  # Keep the existing Victus casting rules and credential store installation-local.
-  environment.systemPackages = lib.optional victus pkgs.keepassxc;
+  # Keep the existing Victus casting rules installation-local.
   networking.firewall = lib.mkIf victus {
     allowedTCPPorts = [ 7236 ];
     allowedUDPPortRanges = [{ from = 32768; to = 60999; }];
