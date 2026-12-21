@@ -329,14 +329,32 @@
       # Explicit local chat leaves normal Hermes provider and tools untouched.
       hermesOllama = pkgs.writeShellScriptBin "hermes-ollama" ''
         exec ${hermesPkg}/bin/hermes chat --provider custom --base-url http://127.0.0.1:11434/v1 \
-          --model "''${HERMES_OLLAMA_MODEL:-qwen3.5:0.8b}" "$@"
+          --model "''${HERMES_OLLAMA_MODEL:-gemma4:12b}" "$@"
       '';
+
+      # Official Linux binaries, pinned to the npm release integrity hashes.
+      agentBinary = pname: scope: version: hash:
+        pkgs.stdenv.mkDerivation {
+          inherit pname version;
+          src = pkgs.fetchurl {
+            url = "https://registry.npmjs.org/@${scope}/cli-linux-x64/-/cli-linux-x64-${version}.tgz";
+            inherit hash;
+          };
+          nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+          buildInputs = [ pkgs.stdenv.cc.cc.lib pkgs.zlib ];
+          dontStrip = true;
+          installPhase = ''
+            find . -type f
+            install -Dm755 "$(find . -type f -name '${pname}' -print -quit)" "$out/bin/${pname}"
+          '';
+        };
 
       # GPU policy for AI devShell: AMD -> ROCm, NVIDIA -> CUDA, Intel -> Vulkan; CPU-only is forbidden
       mkAiShell =
         {
           gpu ? "none",
           extraShells ? [ ],
+          cloudAgents ? [ ],
         }:
         let
           ollamaPkg =
@@ -392,6 +410,7 @@
               hermesPkg
               hermesOllama
             ]
+            ++ cloudAgents
             ++ gpuPackages;
 
           shellHook = ''
@@ -498,7 +517,18 @@
         # a valid forward reference to `browserAgent` and `camoufox`, defined
         # further down in this same attrset; Nix attrsets are lazily bound so
         # definition order here doesn't matter.
-        ai = mkAiShell { gpu = "amd"; extraShells = [ browserAgent camoufox ]; };
+        ai = mkAiShell {
+          gpu = "amd";
+          extraShells = [ browserAgent camoufox ];
+          cloudAgents = with pkgsUnfree; [
+            cursor-cli
+            kiro-cli
+            (agentBinary "cline" "cline" "3.0.77"
+              "sha512-DKKjsAr1sbZTdgWMdEQ2/BjYbrqA64T1iRalFkMdjQ3MyCJ7DgfULKrSBCkgmjVVicxqI6nCxKL42TCf2pcfpg==")
+            (agentBinary "kilo" "kilocode" "7.10.0"
+              "sha512-ne9xkys3Xf/91vTFAufJ8L9FTJuTazxPrkj9KtEys2pU6arhPJgD6tyqt6vbVBUqKpJsFfX1aTVCsH+RFxKOnw==")
+          ];
+        };
 
         # laptop's GPU: NVIDIA GeForce RTX 2050 (Ampere, GA107) -> CUDA.
         ai-laptop = mkAiShell { gpu = "nvidia"; extraShells = [ browserAgent camoufox ]; };
