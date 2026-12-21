@@ -49,6 +49,37 @@
   # (created outside Nix, by hand) spamming the daemon log all day
   # 2026-08-14 before it got fixed by hand-adding the field back.
   services.opensnitch.rules = {
+    # Block Ollama binaries from initiating external connections even though
+    # they live in /nix/store (OpenSnitch does not intercept loopback, so local
+    # IPC on 127.0.0.1 / ::1 continues to work).
+    "bloquear-ollama-salida" = {
+      name = "bloquear-ollama-salida";
+      enabled = true;
+      precedence = true;
+      action = "deny";
+      duration = "always";
+      created = "2026-12-21T00:00:00Z";
+      operator = {
+        type = "regexp";
+        sensitive = true;
+        operand = "process.path";
+        data = "^/nix/store/[^/]+-ollama[^/]*/bin/\\.?ollama(-wrapped)?$";
+      };
+    };
+    # Allow Hermes (managed under ~/.hermes outside /nix/store) outbound access.
+    "permitir-hermes" = {
+      name = "permitir-hermes";
+      enabled = true;
+      action = "allow";
+      duration = "always";
+      created = "2026-12-21T00:00:00Z";
+      operator = {
+        type = "regexp";
+        sensitive = true;
+        operand = "process.path";
+        data = "^/home/nanixtus/\\.hermes/.+$";
+      };
+    };
     # Match the resolved executable path, independent of the derivation hash.
     # This trusts all Nix-store applications, including desktop applications
     # and nix develop tools, rather than only the Nix package manager.

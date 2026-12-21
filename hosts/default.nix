@@ -36,7 +36,8 @@ in {
   hardware.cpu.${cpu}.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
   boot.initrd.availableKernelModules = [ "xhci_pci" "nvme" "usb_storage" "sd_mod" "ahci" "usbhid" ]
     ++ lib.optional machine.cardReader "rtsx_pci_sdmmc";
-  boot.kernelModules = lib.optional (cpu == "intel") "kvm-intel";
+  boot.kernelModules = lib.optional (cpu == "intel") "kvm-intel"
+    ++ lib.optional (cpu == "amd") "kvm-amd";
   boot.kernelPackages = lib.mkIf workstation pkgs.linuxPackages_latest;
   fileSystems = {
     "/" = fs "/" "ext4";

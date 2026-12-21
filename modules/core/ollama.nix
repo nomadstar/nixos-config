@@ -99,10 +99,10 @@ in
 
   services.ollama = {
     enable = lib.mkDefault (gpuBackend != null);
-    host = lib.mkDefault "0.0.0.0";
+    host = lib.mkDefault "127.0.0.1";
     port = lib.mkDefault 11434;
     # Hermes requires at least 64K context; leave GPU memory allocation to Ollama.
-    environmentVariables = { OLLAMA_CONTEXT_LENGTH = "65536"; } // lib.optionalAttrs (gpuBackend == "rocm" && machine.gfx1200) {
+    environmentVariables = { OLLAMA_NO_CLOUD = "1"; OLLAMA_CONTEXT_LENGTH = "65536"; } // lib.optionalAttrs (gpuBackend == "rocm" && machine.gfx1200) {
       HSA_OVERRIDE_GFX_VERSION = "12.0.0";
     };
 
@@ -127,6 +127,9 @@ in
   };
 
   systemd.services.ollama.serviceConfig = lib.mkIf config.services.ollama.enable ({
+    # Keep local clients such as Hermes independent of the server network policy.
+    IPAddressDeny = "any";
+    IPAddressAllow = "localhost";
     ExecStartPre = [ "${requireAccelScript}" ];
     ExecStart = lib.mkForce "${serveGpuOnlyScript}";
   });
