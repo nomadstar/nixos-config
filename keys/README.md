@@ -3,7 +3,11 @@
 Cada archivo `*.asc` contiene la identidad pública y la subclave de cifrado de
 una clave. Genera o actualiza esos archivos con `./actualizar --gpg`, que
 exporta las claves privadas locales de forma mínima y luego tú haces commit.
-Para retirar una clave, revócala con GnuPG, vuelve a ejecutar `--gpg` y
+Para retirar una clave, revócala con `./actualizar --gpg-nuke` (todas las de
+este equipo) o `--gpg-hard-nuke` (además las de otros equipos, que solo se pueden
+revocar con un certificado guardado en `keys/revocations/<HUELLA>.rev`; esos
+certificados no se suben a git, cópialos desde tu USB). Ambas acciones son
+irreversibles y piden confirmación escrita. Después haz commit de `keys/` y
 conserva el archivo; el aviso diario detecta las claves revocadas. Si ya no
 la necesitas en el repositorio, borra su `.asc`. La clave privada permanece en el llavero local de GnuPG. Guarda una
 copia de seguridad cifrada de la clave privada fuera del equipo. La frase de

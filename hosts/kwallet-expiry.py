@@ -48,6 +48,8 @@ if __name__ == "__main__":
             records("--list-secret-keys", fpr)
         except subprocess.CalledProcessError:
             continue
+        # Public import also carries revocations published through the repository.
+        subprocess.run(["gpg", "--batch", "--import", str(path)], capture_output=True)
         try:
             message = reminder(records("--list-keys", fpr), date.today())
         except subprocess.CalledProcessError:

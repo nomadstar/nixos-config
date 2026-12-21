@@ -8,7 +8,7 @@ usage() {
   cat <<'HELP'
 ./actualizar [--todo | --comprobar | --restaurar ID]
              [--aplicar [--perfiles]]
-./actualizar --gpg
+./actualizar --gpg | --gpg-nuke | --gpg-hard-nuke
 Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --todo        Actualiza todas las entradas, Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
               Construye las devShells compatibles con el hardware seleccionado.
@@ -17,12 +17,16 @@ Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --aplicar     Activa con sudo. Si cambia NVIDIA o CBM, aplica al reiniciar.
 --perfiles    Actualiza también el perfil personal de Nix.
 --gpg         Exporta a keys/ las claves públicas de tus claves GPG privadas locales.
+--gpg-nuke    IRREVERSIBLE: revoca todas las claves GPG privadas de este equipo.
+--gpg-hard-nuke IRREVERSIBLE: lo anterior y aplica los certificados de keys/revocations/
+              a las claves de otros equipos. Pide confirmación escrita.
 --detectar    Inspecciona el equipo y muestra las decisiones sin actualizar ni activar.
 HELP
 }
 
 detectOnly=false
 gpgOnly=false
+gpgMode=export
 mode=apps
 apply=false
 profiles=false
@@ -32,6 +36,8 @@ while (($#)); do
     --help|-h) usage; exit 0 ;;
     --detectar) detectOnly=true ;;
     --gpg) gpgOnly=true ;;
+    --gpg-nuke) gpgOnly=true; gpgMode=nuke ;;
+    --gpg-hard-nuke) gpgOnly=true; gpgMode=hard ;;
     --aplicar) apply=true ;;
     --perfiles) profiles=true ;;
     --todo|--comprobar|--restaurar)
@@ -51,9 +57,58 @@ if $gpgOnly && { $detectOnly || $apply || [[ $mode != apps ]]; }; then usage >&2
 if $gpgOnly; then
   # Solo se exportan claves públicas mínimas. Las privadas no salen del llavero.
   mkdir -p keys
+  if [[ $gpgMode != export ]]; then
+    [[ -t 0 ]] || { echo "La revocación exige una terminal interactiva." >&2; exit 2; }
+    umask 077
+    mapfile -t live < <(gpg --list-secret-keys --with-colons |
+      awk -F: '$1 == "sec" { wanted = $2 != "r"; next } wanted && $1 == "fpr" { print $10; wanted = 0 }')
+    echo "ATENCIÓN: la revocación es irreversible y se publica con git."
+    echo "Una clave revocada no cifra datos nuevos. KWallet puede dejar de guardar"
+    echo "cambios hasta que uses otra clave. Las claves privadas no se borran."
+    echo "Se revocarán en este equipo: ${#live[@]} clave(s)."
+    for fingerprint in "${live[@]}"; do gpg --list-keys --keyid-format long "$fingerprint" | sed 's/^/  /'; done
+    phrase=REVOCAR
+    if [[ $gpgMode == hard ]]; then
+      phrase="REVOCAR TODO"
+      echo "Además se aplicarán los certificados de keys/revocations/ a claves de otros equipos."
+    fi
+    read -r -p "Escribe $phrase para continuar: " answer
+    [[ $answer == "$phrase" ]] || { echo "Cancelado."; exit 1; }
+    for fingerprint in "${live[@]}"; do
+      certificate=$(mktemp)
+      # 0 = sin motivo especificado; descripción vacía; confirma.
+      printf 'y\n0\n\ny\n' | gpg --yes --command-fd 0 --armor \
+        --output "$certificate" --gen-revoke "$fingerprint" >/dev/null 2>&1 ||
+        { shred -u "$certificate"; echo "No se pudo revocar $fingerprint" >&2; exit 1; }
+      gpg --batch --import "$certificate" 2>/dev/null
+      shred -u "$certificate"
+      echo "Revocada: $fingerprint"
+    done
+    if [[ $gpgMode == hard ]]; then
+      # Las claves de otros equipos solo se revocan con su certificado.
+      mapfile -t local < <(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10 }')
+      for file in keys/*.asc; do
+        [[ -f $file ]] || continue
+        fingerprint=$(gpg --show-keys --with-colons "$file" | awk -F: '$1 == "fpr" { print $10; exit }')
+        [[ " ${local[*]} " == *" $fingerprint "* ]] && continue
+        certificate=keys/revocations/$fingerprint.rev
+        if [[ ! -f $certificate ]]; then
+          echo "Sin certificado, no se puede revocar: $file" >&2
+          continue
+        fi
+        scratch=$(mktemp -d)
+        GNUPGHOME=$scratch gpg --batch --import "$file" "$certificate" 2>/dev/null
+        GNUPGHOME=$scratch gpg --armor --export-options export-minimal --export "$fingerprint" > "$scratch/out.asc"
+        mv "$scratch/out.asc" "$file"
+        rm -rf "$scratch"
+        echo "Revocada en el repositorio: $file"
+      done
+    fi
+  fi
   mapfile -t fingerprints < <(gpg --list-secret-keys --with-colons |
     awk -F: '$1 == "sec" { wanted = 1; next } wanted && $1 == "fpr" { print $10; wanted = 0 }')
   if ((${#fingerprints[@]} == 0)); then
+    [[ $gpgMode == hard ]] && exit 0
     echo "No hay claves GPG privadas en este equipo." >&2
     exit 1
   fi

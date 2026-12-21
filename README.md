@@ -186,6 +186,8 @@ from any directory.
 | --- | --- |
 | `~/nixos-config/actualizar --detectar` | Show the local inventory without building or activating NixOS. |
 | `~/nixos-config/actualizar --gpg` | Export the public half of every local GPG secret key to `keys/<fingerprint>.asc`. It does not build, update or commit. |
+| `~/nixos-config/actualizar --gpg-nuke` | **Irreversible.** Revoke every GPG secret key on this machine and re-export the public keys. Requires typing `REVOCAR`. |
+| `~/nixos-config/actualizar --gpg-hard-nuke` | **Irreversible.** As above, plus apply `keys/revocations/<fingerprint>.rev` certificates to the keys of other machines. Requires typing `REVOCAR TODO`. |
 | `~/nixos-config/actualizar` | Refresh selected application inputs and validate the build. |
 | `~/nixos-config/actualizar --todo` | Refresh all flake inputs and the releases managed by the script, then build compatible dev shells and the local system. See [agent pins](#desktop-cloud-agents). |
 | `~/nixos-config/actualizar --comprobar` | Validate the current checkout without updating dependencies. |
