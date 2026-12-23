@@ -95,10 +95,10 @@
       # Keep the upstream CLI and its companion executables together.
       codexPkg = pkgs.stdenvNoCC.mkDerivation rec {
         pname = "codex";
-        version = "0.179.0";
+        version = "0.180.0";
         src = pkgs.fetchurl {
           url = "https://github.com/openai/codex/releases/download/rust-v${version}/codex-package-x86_64-unknown-linux-musl.tar.gz";
-          sha256 = "415bdd1152999b6d54c36986fb8f0b6fcf0ed6dfd1fdeab6f3137273cf1eb3cf";
+          sha256 = "2cb8bcc392ab7d5a18e767bbd7350fbd88d499ada25d6ba7baaf33dc10b70cb2";
         };
         dontUnpack = true;
         dontFixup = true;
@@ -114,10 +114,10 @@
       # Supply the desktop libraries expected by the upstream AppImage.
       orcaPkg = pkgs.appimageTools.wrapType2 rec {
         pname = "orca";
-        version = "1.4.316";
+        version = "1.4.321";
         src = pkgs.fetchurl {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
-          hash = "sha256-5yY+cpDViH/u77obEYEMad7b74pNgxIN66x/CzBc2RE=";
+          hash = "sha256-8RS6QKlEnxKAHb8zj16qo5k8I0itInoDLhCTIccK6Pw=";
         };
         extraInstallCommands = ''
           ln -s ${pkgs.appimageTools.extract { inherit pname version src; }}/resources/bin/orca-ide "$out/bin/orca-ide"
@@ -145,10 +145,10 @@
 
       sonePkg = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
         pname = "sone";
-        version = "0.23.0";
+        version = "0.24.0";
         src = pkgs.fetchurl {
           url = "https://github.com/lullabyX/sone/releases/download/v${finalAttrs.version}/SONE_${finalAttrs.version}_amd64.deb";
-          sha256 = "de96f2da70e502e06bf6d8cfe366963f452e9ce5f2b836a1167abf7d707c25d0";
+          sha256 = "8dc6263cf568fc99c18110b87beb9ea7b76c2723a0fa5f3932e62f4a0a99364a";
         };
         nativeBuildInputs = with pkgs; [ dpkg autoPatchelfHook wrapGAppsHook3 ];
         buildInputs = with pkgs; [
