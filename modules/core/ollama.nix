@@ -134,9 +134,6 @@ in
   };
 
   systemd.services.ollama.serviceConfig = lib.mkIf config.services.ollama.enable ({
-    # Keep local clients such as Hermes independent of the server network policy.
-    IPAddressDeny = "any";
-    IPAddressAllow = "localhost";
     ExecStartPre = [ "${requireAccelScript}" ];
     ExecStart = lib.mkForce "${serveGpuOnlyScript}";
   });
