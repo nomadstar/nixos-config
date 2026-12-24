@@ -114,10 +114,10 @@
       # Supply the desktop libraries expected by the upstream AppImage.
       orcaPkg = pkgs.appimageTools.wrapType2 rec {
         pname = "orca";
-        version = "1.4.321";
+        version = "1.4.322";
         src = pkgs.fetchurl {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
-          hash = "sha256-8RS6QKlEnxKAHb8zj16qo5k8I0itInoDLhCTIccK6Pw=";
+          hash = "sha256-Ef4Ujr7frUE7wo/hqVnevVw2mUHGpHKldPMTdh4rYII=";
         };
         extraInstallCommands = ''
           ln -s ${pkgs.appimageTools.extract { inherit pname version src; }}/resources/bin/orca-ide "$out/bin/orca-ide"

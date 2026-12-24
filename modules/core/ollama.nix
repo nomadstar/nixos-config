@@ -101,8 +101,15 @@ in
     enable = lib.mkDefault (gpuBackend != null);
     host = lib.mkDefault "127.0.0.1";
     port = lib.mkDefault 11434;
-    # Hermes requires at least 64K context; leave GPU memory allocation to Ollama.
-    environmentVariables = { OLLAMA_NO_CLOUD = "1"; OLLAMA_CONTEXT_LENGTH = "65536"; } // lib.optionalAttrs (gpuBackend == "rocm" && machine.gfx1200) {
+    # Hermes requires at least 64K context; compress KV cache to q8_0 with Flash Attention
+    # and keep single parallel slot so 14B + 64K stays comfortably in VRAM.
+    environmentVariables = {
+      OLLAMA_NO_CLOUD = "1";
+      OLLAMA_CONTEXT_LENGTH = "65536";
+      OLLAMA_FLASH_ATTENTION = "1";
+      OLLAMA_KV_CACHE_TYPE = "q8_0";
+      OLLAMA_NUM_PARALLEL = "1";
+    } // lib.optionalAttrs (gpuBackend == "rocm" && machine.gfx1200) {
       HSA_OVERRIDE_GFX_VERSION = "12.0.0";
     };
 
