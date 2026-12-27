@@ -6,12 +6,14 @@ cd "$(dirname "$(realpath "$0")")"
 
 usage() {
   cat <<'HELP'
-./actualizar [--todo | --comprobar | --restaurar ID]
+./actualizar [--todo [--omitir-shell NOMBRE...] | --comprobar | --restaurar ID]
              [--aplicar [--perfiles]]
 ./actualizar --gpg | --gpg-nuke | --gpg-hard-nuke
 Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --todo        Actualiza todas las entradas, Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
               Construye las devShells compatibles con el hardware seleccionado.
+--omitir-shell NOMBRE...  Con --todo, excluye esas devShells de la construcción.
+              Sus dependencias compartidas se actualizan igualmente en flake.lock.
 --comprobar   Construye con los archivos actuales sin actualizarlos.
 --restaurar   Recupera los archivos del respaldo indicado y los valida.
 --aplicar     Activa con sudo. Si cambia NVIDIA o CBM, aplica al reiniciar.
@@ -28,6 +30,7 @@ detectOnly=false
 gpgOnly=false
 gpgMode=export
 mode=apps
+skipShells=()
 apply=false
 profiles=false
 restore=
@@ -39,6 +42,15 @@ while (($#)); do
     --gpg-nuke) gpgOnly=true; gpgMode=nuke ;;
     --gpg-hard-nuke) gpgOnly=true; gpgMode=hard ;;
     --aplicar) apply=true ;;
+    --omitir-shell)
+      shift
+      (($#)) && [[ $1 != -* ]] || { usage >&2; exit 2; }
+      while (($#)) && [[ $1 != -* ]]; do
+        [[ $1 =~ ^[a-zA-Z0-9_-]+$ ]] || { usage >&2; exit 2; }
+        skipShells+=("$1")
+        shift
+      done
+      continue ;;
     --perfiles) profiles=true ;;
     --todo|--comprobar|--restaurar)
       [[ $mode == apps ]] || { usage >&2; exit 2; }
@@ -51,6 +63,7 @@ while (($#)); do
   esac
   shift
 done
+if ((${#skipShells[@]})) && [[ $mode != --todo ]]; then usage >&2; exit 2; fi
 if $profiles && ! $apply; then usage >&2; exit 2; fi
 if $gpgOnly && { $detectOnly || $apply || [[ $mode != apps ]]; }; then usage >&2; exit 2; fi
 
@@ -281,7 +294,17 @@ PY
           else true;
       in builtins.concatStringsSep "\n" (builtins.filter compatible (builtins.attrNames s))')
     targets=(.#codex)
+    declare -A skipped=()
+    for skipShell in "${skipShells[@]}"; do
+      if ! grep -Fxq -- "$skipShell" <<< "$shells"; then
+        echo "La devShell '$skipShell' no figura entre las compatibles." >&2
+        exit 2
+      fi
+      skipped["$skipShell"]=1
+      echo "Se omitirá la validación de la devShell '$skipShell'." >&2
+    done
     while IFS= read -r shell; do
+      [[ -z ${skipped["$shell"]:-} ]] || continue
       targets+=(".#devShells.x86_64-linux.$shell")
     done <<< "$shells"
     echo "Construyendo ${targets[*]}"
@@ -296,6 +319,9 @@ nix store diff-closures /run/current-system "$system"
 trap - EXIT INT TERM
 if [[ $mode == --todo ]]; then
   echo "Abre una nueva devShell para usar las herramientas actualizadas."
+  if ((${#skipShells[@]})); then
+    echo "Sin validar (${skipShells[*]}): podrían fallar con el nuevo flake.lock." >&2
+  fi
 fi
 if $apply; then
   # El módulo NVIDIA y las sesiones de CBM pueden seguir usando los

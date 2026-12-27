@@ -114,10 +114,10 @@
       # Supply the desktop libraries expected by the upstream AppImage.
       orcaPkg = pkgs.appimageTools.wrapType2 rec {
         pname = "orca";
-        version = "1.4.322";
+        version = "1.4.323";
         src = pkgs.fetchurl {
           url = "https://github.com/stablyai/orca/releases/download/v${version}/orca-linux.AppImage";
-          hash = "sha256-Ef4Ujr7frUE7wo/hqVnevVw2mUHGpHKldPMTdh4rYII=";
+          hash = "sha256-KtA/sBN5IM0cGC16NwNYCee4sSwT/0K11nLy850/lWM=";
         };
         extraInstallCommands = ''
           ln -s ${pkgs.appimageTools.extract { inherit pname version src; }}/resources/bin/orca-ide "$out/bin/orca-ide"
@@ -145,10 +145,10 @@
 
       sonePkg = pkgs.stdenvNoCC.mkDerivation (finalAttrs: {
         pname = "sone";
-        version = "0.24.0";
+        version = "0.25.1";
         src = pkgs.fetchurl {
           url = "https://github.com/lullabyX/sone/releases/download/v${finalAttrs.version}/SONE_${finalAttrs.version}_amd64.deb";
-          sha256 = "8dc6263cf568fc99c18110b87beb9ea7b76c2723a0fa5f3932e62f4a0a99364a";
+          sha256 = "01ba9ebacad43143da04ac664278d386bbcaa9fce37211ed70dedc5fb7d71d7b";
         };
         nativeBuildInputs = with pkgs; [ dpkg autoPatchelfHook wrapGAppsHook3 ];
         buildInputs = with pkgs; [
