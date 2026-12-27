@@ -73,6 +73,17 @@
 
       # Base nixpkgs set (rolling, unfree-free by default)
       pkgs = nixpkgs.legacyPackages.${system};
+      # CastXML 315fbacc4e4b, only until nixpkgs ships the Clang API change.
+      radioPkgs = pkgs.extend (_: prev: {
+        castxml = if prev.lib.versionOlder prev.llvmPackages.libclang.version "23" then prev.castxml else prev.castxml.overrideAttrs (old: {
+          postPatch = (old.postPatch or "") + ''
+            if grep -q 'getRawCommentForDeclNoCache(d)' src/Output.cxx; then
+              substituteInPlace src/Output.cxx --replace-fail \
+                'getRawCommentForDeclNoCache(d)' 'getRawCommentNoCache(d)'
+            fi
+          '';
+        });
+      });
 
       # Opt-in unfree package set (for CUDA, VSCode, etc.)
       pkgsUnfree = import nixpkgs {
@@ -580,9 +591,13 @@
             '';
           };
 
-        sdr = pkgs.mkShell {
+        gnuradio = radioPkgs.mkShell {
+          packages = [ radioPkgs.gnuradio ];
+        };
+
+        sdr = radioPkgs.mkShell {
           name = "sdr-devshell";
-          packages = with pkgs; [
+          packages = with radioPkgs; [
             # Drivers / hardware
             rtl-sdr hackrf airspy airspyhf soapysdr uhd
 

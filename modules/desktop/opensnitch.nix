@@ -22,6 +22,20 @@
 {
   services.opensnitch.enable = true;
 
+  # Let llc select the BPF data layout instead of inheriting the host layout.
+  services.opensnitch.settings.Ebpf.ModulesPath =
+    let
+      ebpf = config.boot.kernelPackages.opensnitch-ebpf.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          if grep -qF '$(LLC) -march=bpf' Makefile; then
+            substituteInPlace Makefile --replace-fail '$(LLC) -march=bpf' \
+              'llvm-dis "$<" -o - | sed "/^target datalayout/d" > "$<.ll" && mv "$<.ll" "$<" && $(LLC) -march=bpf'
+          fi
+        '';
+      });
+    in lib.mkIf (config.services.opensnitch.settings.ProcMonitorMethod == "ebpf")
+      "${ebpf}/etc/opensnitchd";
+
   # Applications outside the Nix store must be decided through the UI. If the
   # UI is unavailable, deny the connection instead of silently allowing it.
   # A decision is persistent by default so an already approved application

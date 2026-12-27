@@ -213,7 +213,16 @@ git -C ~/nixos-config diff
 
 `--todo` builds the general shells, CUDA and RAPIDS for NVIDIA, HIP for
 AMD compute, and ComfyUI for the supported Radeon. It skips unrelated GPU
-toolchains. Open a fresh shell to pick up new binaries.
+toolchains. Each shell builds separately. GNU Radio is required unless explicitly skipped
+with `--omitir-shell gnuradio`. Other failed shells remain declared
+and are reported at the end. Open a fresh shell to pick up new binaries.
+
+The updater retries the optional desktop apps in `optionalApps` in
+`modules/core/packages.nix` on every build, including `--comprobar`.
+If an app fails, even due to a download error, the candidate generation
+omits it. Review the summary before activation. Direct flake builds
+include all apps by default. `--todo` follows the configured channels
+and releases without falling back to older versions.
 
 After reviewing the diff, run
 `~/nixos-config/actualizar --comprobar --aplicar` to activate
@@ -242,7 +251,7 @@ included leaves the current Ollama package definition in place.
 Find the backup ID in the command output or list saved directories with
 `ls "${XDG_STATE_HOME:-$HOME/.local/state}/nixos-config/actualizar"`.
 
-Update and validation failures restore those files automatically. A manual
+Required update and system validation failures restore those files automatically. A manual
 restore first saves a fresh backup, then overwrites later edits to the
 files in the selected backup. Activation remains a separate step. For a failure **after activation**, use the
 [system rollback instructions](#rebuilding-this-machine). Nix profiles have
@@ -332,11 +341,24 @@ nix develop .#developer  # .NET SDK + VS Code + Antigravity IDE - GUI editors, k
                           # both the base system and the ai shell since they're
                           # heavy and only needed on demand
 nix develop .#pentest    # nmap, wireshark, gobuster, hydra, sqlmap, netcat
+nix develop .#gnuradio   # GNU Radio Companion without the rest of the SDR suite
 nix develop .#sdr        # rtl-sdr, gqrx, gnuradio
 ```
 
 Leaving a shell restores the previous environment. User data such as Hermes
 settings and models downloaded by the Ollama service persists across sessions.
+
+### GNU Radio and Clang 23
+
+Use `nix develop .#gnuradio -c gnuradio-companion` to launch Companion
+independently of the other SDR tools. Both radio shells use the same overlay.
+
+At nixpkgs revision `cdaea047`, CastXML 0.7.0 calls a Clang API that
+was renamed in Clang 23. This blocks the build of pygccxml and GNU Radio.
+The overlay applies the lookup change from
+[CastXML 315fbacc](https://github.com/CastXML/CastXML/commit/315fbacc4e4b9c7ea21d25ad489a90b73a526326)
+when the old call is present and Clang is at least 23. Remove the overlay
+once nixpkgs includes the fix and both shells build without it.
 
 ### Tool placement
 

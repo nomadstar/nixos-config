@@ -1,6 +1,16 @@
 { config, lib, pkgs, sone, ... }:
 
+let
+  optionalApps = {
+    inherit sone;
+    inherit (pkgs) file-roller slack discord vesktop obsidian tor-browser
+      sourcegit wpsoffice obs-studio;
+  };
+  omitted = lib.splitString " " (builtins.getEnv "NANIXOS_OMIT_APPS");
+in
 {
+  system.build.optionalApps = optionalApps;
+
   # Required for proprietary applications including Discord, Slack and WPS Office.
   nixpkgs.config.allowUnfree = true;
 
@@ -111,14 +121,6 @@
     # File manager (hyprland.conf's $fileManager, SUPER+W)
     nemo
 
-    # GUI archive manager (zip/7z/tar/rar/iso...). xarchiver over
-    # file-roller: it's built for exactly this kind of lightweight
-    # GTK-but-not-full-GNOME setup (thunar/pcmanfm/nemo) without pulling in
-    # nautilus/gnome-autoar as deps, and nemo auto-detects it on PATH to
-    # enable its own right-click Extract Here/Compress... context menu
-    # entries (same detection mechanism as the terminal exec below).
-    xarchiver
-
     # Provides org.cinnamon.desktop.default-applications.terminal, the
     # gsettings schema nemo's "Open in Terminal" reads (see
     # hosts/home.nix's dconf.settings for the actual exec=alacritty
@@ -174,20 +176,6 @@
     # Audio control (PipeWire/Wireplumber native GUI)
     pwvucontrol
 
-    # Native Linux client for TIDAL (lossless, bit-perfect streaming)
-    sone
-
-    # Team messaging
-    slack
-
-    # Chat - both clients installed on purpose (same account, pick per use)
-    discord
-    vesktop
-
-    # Notes / productivity
-    obsidian
-
-
     # Notion has no real Linux client. notion-app-enhanced (tried first)
     # bundles a fossilized Electron 11/Chrome 87 that Notion's web app now
     # refuses to load ("browser is not compatible") - and it's stuck there,
@@ -195,12 +183,6 @@
     # exists to run it as a `--app=` window instead (see hosts/home.nix's
     # xdg.desktopEntries.notion) - an actually-maintained browser engine.
     chromium
-
-    # Privacy-focused browsing over the Tor network
-    tor-browser
-
-    # Git GUI
-    sourcegit
 
     # Remote desktop: wayvnc is the server (see hyprland.conf's exec-once
     # for how it's started), tigervnc provides the vncviewer client for
@@ -212,12 +194,6 @@
     mpv
     kdePackages.gwenview
     kdePackages.kimageformats # HEIC/HEIF and other image readers for Gwenview.
-    # Office suite (unfree, hence allowUnfree above)
-    wpsoffice
-
-    # Screen recording / streaming
-    obs-studio
-
     # Wireless display casting to Smart TVs (Miracast/WFD). Replaced
     # fluxcast - drops the connection after exactly 30s every time.
     # Confirmed via tcpdump against the Roku Express 4K: SETUP/PLAY
@@ -264,7 +240,7 @@
     gst_all_1.gst-plugins-ugly
     gst_all_1.gst-libav
     yt-dlp
-  ];
+  ] ++ builtins.attrValues (removeAttrs optionalApps omitted);
 
   environment.sessionVariables.GST_PLUGIN_SYSTEM_PATH_1_0 = lib.makeSearchPathOutput "lib" "lib/gstreamer-1.0" (with pkgs.gst_all_1; [
     gstreamer 

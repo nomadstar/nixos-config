@@ -12,6 +12,7 @@ usage() {
 Sin opciones actualiza entradas de aplicaciones y construye sin activar.
 --todo        Actualiza todas las entradas, Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
               Construye las devShells compatibles con el hardware seleccionado.
+              GNU Radio es obligatorio salvo que se omita expresamente.
 --omitir-shell NOMBRE...  Con --todo, excluye esas devShells de la construcción.
               Sus dependencias compartidas se actualizan igualmente en flake.lock.
 --comprobar   Construye con los archivos actuales sin actualizarlos.
@@ -199,6 +200,7 @@ github_nix() (
   nix "$@"
 )
 
+failedShells=()
 case $mode in
   apps)
     github_nix flake update antigravity-nix claude-code comfyui-nix nvimConfig omdrop-owl windscribe ;;
@@ -293,7 +295,7 @@ PY
           else if name == "comfyui" then h.gfx1200
           else true;
       in builtins.concatStringsSep "\n" (builtins.filter compatible (builtins.attrNames s))')
-    targets=(.#codex)
+    nix build --no-update-lock-file --no-link .#codex
     declare -A skipped=()
     for skipShell in "${skipShells[@]}"; do
       if ! grep -Fxq -- "$skipShell" <<< "$shells"; then
@@ -305,18 +307,43 @@ PY
     done
     while IFS= read -r shell; do
       [[ -z ${skipped["$shell"]:-} ]] || continue
-      targets+=(".#devShells.x86_64-linux.$shell")
+      echo "Comprobando devShell $shell"
+      if ! nix build --no-update-lock-file --no-link ".#devShells.x86_64-linux.$shell"; then
+        if [[ $shell == gnuradio ]]; then
+          echo "GNU Radio es obligatorio. Se cancela la actualización." >&2
+          exit 1
+        fi
+        failedShells+=("$shell")
+        echo "Falló la devShell $shell. Se continúa con las demás." >&2
+      fi
     done <<< "$shells"
-    echo "Construyendo ${targets[*]}"
-    nix build --no-update-lock-file --no-link "${targets[@]}"
     ;;
 esac
 
-system=$(NANIXOS_HARDWARE="$inventory" nix build --impure --no-update-lock-file --no-link --print-out-paths \
+export NANIXOS_HARDWARE="$inventory"
+unset NANIXOS_OMIT_APPS
+apps=.#nixosConfigurations.nanixos.config.system.build.optionalApps
+names=$(nix eval --impure --no-update-lock-file --raw "$apps" --apply 'a: builtins.concatStringsSep "\n" (builtins.attrNames a)')
+omitted=()
+while IFS= read -r app; do
+  [[ -n $app ]] || continue
+  if ! nix build --impure --no-update-lock-file --no-link "$apps.$app"; then
+    omitted+=("$app")
+    echo "Se omitirá $app en esta construcción." >&2
+  fi
+done <<< "$names"
+export NANIXOS_OMIT_APPS="${omitted[*]}"
+system=$(nix build --impure --no-update-lock-file --no-link --print-out-paths \
   ".#nixosConfigurations.nanixos.config.system.build.toplevel")
 "$system/sw/bin/Hyprland" --verify-config -c "$PWD/home/hypr/hyprland.lua"
 nix store diff-closures /run/current-system "$system"
 trap - EXIT INT TERM
+if ((${#omitted[@]})); then
+  echo "Aplicaciones ausentes del nuevo sistema: ${omitted[*]}" >&2
+fi
+if ((${#failedShells[@]})); then
+  echo "Entornos que fallaron: ${failedShells[*]}" >&2
+fi
 if [[ $mode == --todo ]]; then
   echo "Abre una nueva devShell para usar las herramientas actualizadas."
   if ((${#skipShells[@]})); then
