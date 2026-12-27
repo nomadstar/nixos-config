@@ -409,7 +409,6 @@
           packages =
             [ copilotPkg ]
             ++ (with pkgs; [
-              userPython
               dotnet-sdk
               uv
               claude-code.packages.${system}.default
@@ -434,16 +433,6 @@
 
           shellHook = ''
             export LD_LIBRARY_PATH="${pkgs.libgbm}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-            # Avoid importing Python modules from the other shells in inputsFrom.
-            unset PYTHONPATH PYTHONHOME
-            aiEnv="$HOME/.venvs/nanixos-ai-${userPython.version}"
-            if [ ! -x "$aiEnv/bin/virtualenv" ]; then
-              uv venv --allow-existing --python ${userPython}/bin/python3 "$aiEnv" &&
-                uv pip install --python "$aiEnv/bin/python" pip virtualenv
-            fi
-            if [ -x "$aiEnv/bin/virtualenv" ]; then
-              source "$aiEnv/bin/activate"
-            fi
             export CAMOUFOX_TOOL_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/uv/tools/camoufox-browser-0.1.1-py${userPython.pythonVersion}"
             export CAMOUFOX_BIN_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/uv/bin/camoufox-browser-0.1.1-py${userPython.pythonVersion}"
             export PATH="$CAMOUFOX_BIN_DIR:$PATH"
@@ -464,6 +453,7 @@
       # 3. STANDALONE PACKAGES
       # ========================================================================
       packages.${system} = {
+        python = userPython;
         detect-hardware = tools.detectHardware;
         codex = codexPkg;
         hermes-ollama = hermesOllama;
@@ -491,8 +481,35 @@
           names = extras.${name} or [];
           packages = map (key: pkgs.lib.attrByPath (pkgs.lib.splitString "." key)
             (throw "Unknown nixpkgs package: ${key}") pkgs) names;
-        in if names == [] then shell else shell.overrideAttrs (old: {
-          nativeBuildInputs = (old.nativeBuildInputs or []) ++ packages;
+          tools = {
+            ai = [];
+            latexedit = [ "jinja2" "pyyaml" ];
+            camoufox = [ "camoufox[geoip]" ];
+            rapids = [];
+          };
+        in shell.overrideAttrs (old: {
+          nativeBuildInputs = [ userPython pkgs.uv ] ++ (old.nativeBuildInputs or []) ++ packages;
+          shellHook = (old.shellHook or "") + "\n" + ''
+            # Keep the interactive interpreter separate from package-specific runtimes.
+            unset PYTHONPATH PYTHONHOME VIRTUAL_ENV
+            export PATH="${userPython}/bin:$PATH"
+          '' + pkgs.lib.optionalString (tools ? ${name}) ''
+            envDir="$HOME/.venvs/nanixos-${name}-${userPython.version}"
+            if [ ! -x "$envDir/bin/python" ] || [ ! -f "$envDir/.ready" ]; then
+              uv venv --allow-existing --python ${userPython}/bin/python3 "$envDir" &&
+                uv pip install --python "$envDir/bin/python" pip virtualenv ${pkgs.lib.escapeShellArgs tools.${name}} &&
+                touch "$envDir/.ready"
+            fi
+            if [ -x "$envDir/bin/python" ] && [ -f "$envDir/.ready" ]; then
+              source "$envDir/bin/activate"
+            else
+              echo "No se pudo preparar $envDir. Se usa el Python de Nix." >&2
+            fi
+          '' + pkgs.lib.optionalString (name == "rapids") ''
+            if ! python3 -c 'import cudf, cuml' 2>/dev/null; then
+              echo "RAPIDS: cuDF y cuML no están disponibles para este entorno." >&2
+            fi
+          '';
         })
       ) (rec {
         # Keep the browser/Node toolchain as the default `nix develop`
@@ -630,7 +647,7 @@
             urh inspectrum multimon-ng rtl_433 dump1090-fa
 
             # GNU Radio / DSP
-            radioPkgs.gnuradio gnuradioPackages.osmosdr python3
+            radioPkgs.gnuradio gnuradioPackages.osmosdr
 
             # Modos digitales
             fldigi direwolf wsjtx
@@ -644,40 +661,9 @@
           ];
         };
 
-        # RAPIDS (cuDF/cuML/...) has no real nixpkgs packaging - it ships as
-        # prebuilt manylinux pip wheels. Their compiled extensions hardcode
-        # a standard-distro dynamic linker path that doesn't exist on
-        # NixOS - modules/core/packages.nix's nix-ld fixes that system-wide, and
-        # modules/hardware/nvidia-prime.nix exports
-        # LD_LIBRARY_PATH so they can also find the actual GPU driver's
-        # libcuda.so.1. With both in place a plain venv + pip install just
-        # works, no FHS/chroot layer needed here (an earlier buildFHSEnv
-        # version of this shell hit real problems: `.env` skips the actual
-        # sandbox, and the alternative - `exec`ing into the wrapper's own
-        # bash - breaks `nix develop -c CMD`; not needed once nix-ld covers
-        # the same problem at the system level instead).
-        #
-        # RAPIDS requires an NVIDIA GPU.
-        #
-        # First use, inside `nix develop .#rapids`:
-        #   python3 -m venv ~/.venvs/rapids && source ~/.venvs/rapids/bin/activate
-        #   pip install --extra-index-url=https://pypi.nvidia.com cudf-cu12 cuml-cu12 ipykernel
-        #   python -m ipykernel install --user --name rapids --display-name "RAPIDS (CUDA 12.8)"
-        #   jupyter lab   # then pick the "RAPIDS" kernel in the notebook
-        # cu12 matches this nixpkgs' cudaPackages.cudatoolkit (12.8) - if a
-        # future `nix flake update` bumps that to a cu13 release, the pip
-        # install line needs to follow. ~/.venvs/rapids persists across
-        # shell entries (auto-activated below if already there) - only the
-        # devShell itself is throwaway, same as everywhere else in this
-        # flake. jupyterlab comes from nixpkgs (fast, no multi-minute
-        # download) rather than the venv - it doesn't need CUDA itself,
-        # just to be able to spawn the registered "rapids" kernel.
         rapids = pkgs.mkShell {
           name = "rapids-devshell";
           packages = with pkgs; [
-            python3
-            python3Packages.pip
-            python3Packages.virtualenv
             python3Packages.jupyterlab
             nodejs
             yarn
@@ -703,16 +689,6 @@
               pkgs.ncurses
               pkgs.icu
             ]}:/run/opengl-driver/lib"
-            venv="$HOME/.venvs/rapids"
-            if [ -d "$venv" ]; then
-              # shellcheck disable=SC1091
-              source "$venv/bin/activate"
-            else
-              echo "No RAPIDS venv yet at $venv - first-time setup:"
-              echo "  python3 -m venv $venv && source $venv/bin/activate"
-              echo "  pip install --extra-index-url=https://pypi.nvidia.com cudf-cu12 cuml-cu12 ipykernel"
-              echo '  python -m ipykernel install --user --name rapids --display-name "RAPIDS (CUDA 12.8)"'
-            fi
           '';
         };
 
@@ -740,11 +716,6 @@
               latexmk titlesec enumitem collection-langspanish
             ]))
             texlivePackages.chktex
-            python3
-            python3Packages.pip
-            python3Packages.virtualenv
-            python3Packages.jinja2
-            python3Packages.pyyaml
             nodejs
             yarn
             bun
@@ -761,9 +732,6 @@
         camoufox = pkgs.mkShell {
           name = "camoufox-devshell";
           packages = with pkgs; [
-            python3
-            python3Packages.pip
-            python3Packages.virtualenv
             curl
             procps
             nodejs
@@ -831,24 +799,6 @@
             # PySide6 / Qt6 platform plugin configuration
             export QT_QPA_PLATFORM="wayland;xcb"
 
-            venv="$HOME/.venvs/camoufox"
-            if [ -d "$venv" ]; then
-              # shellcheck disable=SC1091
-              source "$venv/bin/activate"
-            else
-              echo "==> Entorno Camoufox no encontrado en $venv. Configuración inicial:"
-              echo "    Creando virtualenv e instalando Camoufox con soporte GUI y GeoIP..."
-              python3 -m venv "$venv"
-              # shellcheck disable=SC1091
-              source "$venv/bin/activate"
-              pip install --upgrade pip
-              pip install "camoufox[gui,geoip]"
-              echo ""
-              echo "==> ¡Camoufox configurado con éxito!"
-              echo "    - Para abrir el gestor gráfico: camoufox gui"
-              echo "    - Para instalar/actualizar el motor manualmente: camoufox fetch"
-              echo "    - Para usar en Python:           from camoufox.sync_api import Camoufox"
-            fi
           '';
         };
 

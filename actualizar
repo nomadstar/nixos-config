@@ -308,7 +308,8 @@ PY
     while IFS= read -r shell; do
       [[ -z ${skipped["$shell"]:-} ]] || continue
       echo "Comprobando devShell $shell"
-      if ! nix build --no-update-lock-file --no-link ".#devShells.x86_64-linux.$shell"; then
+      shellLog="$state/devshell-$shell.log"
+      if ! nix build --no-update-lock-file --no-link ".#devShells.x86_64-linux.$shell" 2>&1 | tee "$shellLog" >&2; then
         if [[ $shell == gnuradio ]]; then
           echo "GNU Radio es obligatorio. Se cancela la actualización." >&2
           exit 1
@@ -342,7 +343,11 @@ if ((${#omitted[@]})); then
   echo "Aplicaciones ausentes del nuevo sistema: ${omitted[*]}" >&2
 fi
 if ((${#failedShells[@]})); then
-  echo "Entornos que fallaron: ${failedShells[*]}" >&2
+  for shell in "${failedShells[@]}"; do
+    shellLog="$state/devshell-$shell.log"
+    reason=$(sed -n 's/.*- unsupportedPython .*: //p' "$shellLog" | head -n 1) || reason=""
+    echo "Falló $shell. ${reason:+$reason. }Registro: $shellLog" >&2
+  done
 fi
 if [[ $mode == --todo ]]; then
   echo "Abre una nueva devShell para usar las herramientas actualizadas."
