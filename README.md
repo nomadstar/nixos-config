@@ -348,6 +348,25 @@ nix develop .#sdr        # rtl-sdr, gqrx, gnuradio
 Leaving a shell restores the previous environment. User data such as Hermes
 settings and models downloaded by the Ollama service persists across sessions.
 
+### Local shell package manager
+
+Run `./tienda` for interactive mode or use individual commands.
+
+```sh
+./tienda listar
+./tienda buscar hello
+./tienda agregar default hello
+nix develop .#default -c hello
+./tienda quitar default hello
+```
+
+Search lists top-level nixpkgs attribute names. Dotted package paths also
+work when adding extras. Nix builds the selected shell before saving
+`shell-packages.json`. Removing an extra leaves the original shell definition
+intact. A broken base shell can prevent validation. `./tienda actualizar`
+runs `./actualizar --todo` for the whole repository, including shared inputs.
+Review its summary for failed optional shells. Activation is separate.
+
 ### GNU Radio and Clang 23
 
 Use `nix develop .#gnuradio -c gnuradio-companion` to launch Companion

@@ -73,6 +73,9 @@
 
       # Base nixpkgs set (rolling, unfree-free by default)
       pkgs = nixpkgs.legacyPackages.${system};
+      # Follow nixpkgs when its default catches up with the latest stable series.
+      userPython = if pkgs.lib.versionAtLeast pkgs.python3.version "3.15"
+        then pkgs.python3 else pkgs.python315;
       # CastXML 315fbacc4e4b, only until nixpkgs ships the Clang API change.
       radioPkgs = pkgs.extend (_: prev: {
         castxml = if prev.lib.versionOlder prev.llvmPackages.libclang.version "23" then prev.castxml else prev.castxml.overrideAttrs (old: {
@@ -368,7 +371,7 @@
       mkSystem = machine: nixpkgs.lib.nixosSystem {
         inherit system;
         specialArgs = {
-          inherit pkgsUnstable codebaseMemoryMcp machine;
+          inherit pkgsUnstable codebaseMemoryMcp machine userPython;
           sone = sonePkg;
         };
         modules = [
@@ -406,10 +409,8 @@
           packages =
             [ copilotPkg ]
             ++ (with pkgs; [
-              python311
+              userPython
               dotnet-sdk
-              python3Packages.pip
-              python3Packages.virtualenv
               uv
               claude-code.packages.${system}.default
               antigravity-nix.packages.${system}.google-antigravity-cli
@@ -433,8 +434,18 @@
 
           shellHook = ''
             export LD_LIBRARY_PATH="${pkgs.libgbm}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-            export CAMOUFOX_TOOL_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/uv/tools/camoufox-browser-0.1.1"
-            export CAMOUFOX_BIN_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/uv/bin/camoufox-browser-0.1.1"
+            # Avoid importing Python modules from the other shells in inputsFrom.
+            unset PYTHONPATH PYTHONHOME
+            aiEnv="$HOME/.venvs/nanixos-ai-${userPython.version}"
+            if [ ! -x "$aiEnv/bin/virtualenv" ]; then
+              uv venv --allow-existing --python ${userPython}/bin/python3 "$aiEnv" &&
+                uv pip install --python "$aiEnv/bin/python" pip virtualenv
+            fi
+            if [ -x "$aiEnv/bin/virtualenv" ]; then
+              source "$aiEnv/bin/activate"
+            fi
+            export CAMOUFOX_TOOL_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/uv/tools/camoufox-browser-0.1.1-py${userPython.pythonVersion}"
+            export CAMOUFOX_BIN_DIR="''${XDG_DATA_HOME:-$HOME/.local/share}/uv/bin/camoufox-browser-0.1.1-py${userPython.pythonVersion}"
             export PATH="$CAMOUFOX_BIN_DIR:$PATH"
 
             if [ ! -x "$CAMOUFOX_BIN_DIR/camoufox-mcp" ] || [ ! -x "$CAMOUFOX_BIN_DIR/camoufox-browser" ]; then
@@ -442,7 +453,7 @@
               UV_TOOL_DIR="$CAMOUFOX_TOOL_DIR" \
                 UV_TOOL_BIN_DIR="$CAMOUFOX_BIN_DIR" \
                 uv tool install \
-                  --python ${pkgs.python311}/bin/python3.11 \
+                  --python ${userPython}/bin/python3 \
                   'camoufox-browser[mcp]==0.1.1'
             fi
           '';
@@ -472,7 +483,18 @@
 
       # Optional, on-demand tool sets: `nix develop .#<name>`. Nothing here
       # is installed into the system config - these are throwaway shells.
-      devShells.${system} = rec {
+      lib.catalog = builtins.attrNames pkgs;
+      devShells.${system} = self.lib.shellsWithExtras
+        (builtins.fromJSON (builtins.readFile ./shell-packages.json));
+      lib.shellsWithExtras = extras: builtins.mapAttrs (name: shell:
+        let
+          names = extras.${name} or [];
+          packages = map (key: pkgs.lib.attrByPath (pkgs.lib.splitString "." key)
+            (throw "Unknown nixpkgs package: ${key}") pkgs) names;
+        in if names == [] then shell else shell.overrideAttrs (old: {
+          nativeBuildInputs = (old.nativeBuildInputs or []) ++ packages;
+        })
+      ) (rec {
         # Keep the browser/Node toolchain as the default `nix develop`
         # environment; named shells only add to it through inputsFrom.
         default = browserAgent;
@@ -608,7 +630,7 @@
             urh inspectrum multimon-ng rtl_433 dump1090-fa
 
             # GNU Radio / DSP
-            gnuradio gnuradioPackages.osmosdr python3
+            radioPkgs.gnuradio gnuradioPackages.osmosdr python3
 
             # Modos digitales
             fldigi direwolf wsjtx
@@ -899,7 +921,7 @@
             pkgs.pnpm
           ];
         };
-      };
+      });
 
       # ========================================================================
       # 6. CHECKS & TESTS (`nix flake check`)

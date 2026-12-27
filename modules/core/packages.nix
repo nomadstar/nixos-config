@@ -1,4 +1,4 @@
-{ config, lib, pkgs, sone, ... }:
+{ config, lib, pkgs, sone, userPython, ... }:
 
 let
   optionalApps = {
@@ -114,6 +114,13 @@ in
   xdg.portal.config.common.default = "*";
 
   environment.systemPackages = with pkgs; [
+    # Expose the interpreter without pulling in the separate HTML docs build.
+    (pkgs.buildEnv {
+      name = "system-python";
+      paths = [ userPython ];
+      pathsToLink = [ "/bin" ];
+    })
+
     # Editors
     vim
     nano
