@@ -1,4 +1,4 @@
-{ config, lib, pkgs, sone, userPython, ... }:
+{ config, lib, pkgs, sone, ... }:
 
 let
   optionalApps = {
@@ -117,7 +117,7 @@ in
     # Expose the interpreter without pulling in the separate HTML docs build.
     (pkgs.buildEnv {
       name = "system-python";
-      paths = [ userPython ];
+      paths = [ pkgs.python3 ];
       pathsToLink = [ "/bin" ];
     })
 
