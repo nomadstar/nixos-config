@@ -288,6 +288,8 @@ fi
 recover() {
   local file
   for file in "${files[@]}"; do
+    # Una actualización normal solo escribe flake.lock. Conserva las ediciones simultáneas.
+    if [[ $mode == main && $file != flake.lock ]]; then continue; fi
     cp -- "$1/$file" "$file"
   done
 }

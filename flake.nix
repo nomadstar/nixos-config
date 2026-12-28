@@ -75,8 +75,7 @@
 
       # Base nixpkgs set (rolling, unfree-free by default)
       pkgs = nixpkgs.legacyPackages.${system};
-      # Use the same Python 3.15 series across environments (3.15.3 in flake.lock).
-      userPython = pkgs.python315;
+      userPython = pkgs.python3;
 
       # Opt-in unfree package set (for CUDA, VSCode, etc.)
       pkgsUnfree = import nixpkgs {
@@ -371,13 +370,6 @@
           sops-nix.nixosModules.sops
           home-manager.nixosModules.home-manager
           {
-            nixpkgs.config.problems.handlers.jedi.unsupportedPython = "warn";
-            nixpkgs.overlays = [
-              (final: _prev: {
-                python3 = final.python315;
-                python3Packages = final.python315.pkgs;
-              })
-            ];
             home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
             home-manager.backupFileExtension = "hm-backup";
@@ -474,10 +466,6 @@
         comfyui = import ./devshells/comfyui-flake.nix { inherit pkgs comfyui-nix system; };
         pentest = import ./devshells/pentest-flake.nix {
           inherit pkgs;
-          userPython = (import nixpkgs {
-            inherit system;
-            config.problems.handlers.jedi.unsupportedPython = "warn";
-          }).python315;
         };
         gnuradio = import ./devshells/gnuradio-flake.nix { pkgs = radioPkgs; };
         sdr = import ./devshells/sdr-flake.nix { pkgs = radioPkgs; };
