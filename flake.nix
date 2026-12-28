@@ -465,7 +465,7 @@
         cuda = import ./devshells/cuda-flake.nix { inherit pkgs pkgsUnfree; };
         comfyui = import ./devshells/comfyui-flake.nix { inherit pkgs comfyui-nix system; };
         pentest = import ./devshells/pentest-flake.nix {
-          inherit pkgs;
+          inherit pkgs pkgsUnfree;
         };
         gnuradio = import ./devshells/gnuradio-flake.nix { pkgs = radioPkgs; };
         sdr = import ./devshells/sdr-flake.nix { pkgs = radioPkgs; };
