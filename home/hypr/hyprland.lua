@@ -201,7 +201,7 @@ hl.bind("SUPER + R", hl.dsp.submap("resize"))
 hl.define_submap("resize", function()
     for key, delta in pairs({ h={-20,0}, l={20,0}, k={0,-20}, j={0,20},
                               left={-20,0}, right={20,0}, up={0,-20}, down={0,20} }) do
-        hl.bind(key, hl.dsp.window.resize({ x=delta[1], y=delta[2] }), { repeating=true })
+        hl.bind(key, hl.dsp.window.resize({ x=delta[1], y=delta[2], relative=true }), { repeating=true })
     end
     hl.bind("Escape", hl.dsp.submap("reset"))
     hl.bind("Return", hl.dsp.submap("reset"))
