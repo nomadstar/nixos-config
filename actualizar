@@ -6,15 +6,16 @@ cd "$(dirname "$(realpath "$0")")"
 
 usage() {
   cat <<'HELP'
-./actualizar [--todo [--omitir-shell NOMBRE...] | --comprobar | --restaurar ID]
-             [--aplicar [--perfiles]]
+./actualizar [--todo | --comprobar | --restaurar ID] [--aplicar [--perfiles]]
+./actualizar --devshell [NOMBRE...]
+./actualizar --devshells --todo [--omitir-shell NOMBRE...]
 ./actualizar --gpg | --gpg-nuke | --gpg-hard-nuke
-Sin opciones actualiza entradas de aplicaciones y construye sin activar.
---todo        Actualiza todas las entradas, Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
-              Construye las devShells compatibles con el hardware seleccionado.
-              GNU Radio es obligatorio salvo que se omita expresamente.
---omitir-shell NOMBRE...  Con --todo, excluye esas devShells de la construcción.
-              Sus dependencias compartidas se actualizan igualmente en flake.lock.
+Sin opciones actualiza el flake principal y construye NixOS sin activar ni construir devShells.
+--todo        En el sistema, incluye también Codex, Ollama, Orca, SONE, CBM e HyprEmoji.
+--devshell    Lista y permite elegir devShells por número o nombre en una terminal.
+              Con nombres, reconstruye solo las indicadas usando el flake.lock actual.
+--devshells --todo  Reconstruye todas las compatibles sin actualizar ni activar NixOS.
+--omitir-shell NOMBRE...  Excluye devShells de la selección completa.
 --comprobar   Construye con los archivos actuales sin actualizarlos.
 --restaurar   Recupera los archivos del respaldo indicado y los valida.
 --aplicar     Activa con sudo. Si cambia NVIDIA o CBM, aplica al reiniciar.
@@ -30,7 +31,9 @@ HELP
 detectOnly=false
 gpgOnly=false
 gpgMode=export
-mode=apps
+mode=main
+shellMode=
+requested=()
 skipShells=()
 apply=false
 profiles=false
@@ -43,18 +46,29 @@ while (($#)); do
     --gpg-nuke) gpgOnly=true; gpgMode=nuke ;;
     --gpg-hard-nuke) gpgOnly=true; gpgMode=hard ;;
     --aplicar) apply=true ;;
-    --omitir-shell)
+    --devshell|--devshells|--omitir-shell)
+      option=$1
+      if [[ $option != --omitir-shell ]]; then
+        [[ -z $shellMode ]] || { usage >&2; exit 2; }
+        shellMode=$option
+      fi
       shift
-      (($#)) && [[ $1 != -* ]] || { usage >&2; exit 2; }
+      if [[ $option == --omitir-shell ]] && { (($# == 0)) || [[ $1 == -* ]]; }; then
+        usage >&2; exit 2
+      fi
       while (($#)) && [[ $1 != -* ]]; do
         [[ $1 =~ ^[a-zA-Z0-9_-]+$ ]] || { usage >&2; exit 2; }
-        skipShells+=("$1")
+        if [[ $option == --omitir-shell ]]; then
+          skipShells+=("$1")
+        else
+          requested+=("$1")
+        fi
         shift
       done
       continue ;;
     --perfiles) profiles=true ;;
     --todo|--comprobar|--restaurar)
-      [[ $mode == apps ]] || { usage >&2; exit 2; }
+      [[ $mode == main ]] || { usage >&2; exit 2; }
       mode=$1
       if [[ $mode == --restaurar ]]; then
         restore=${2:?Falta el ID del respaldo}
@@ -64,9 +78,19 @@ while (($#)); do
   esac
   shift
 done
-if ((${#skipShells[@]})) && [[ $mode != --todo ]]; then usage >&2; exit 2; fi
+if [[ -n $shellMode ]]; then
+  if $apply || $detectOnly || $gpgOnly || [[ $mode != main && $mode != --todo ]]; then
+    usage >&2; exit 2
+  fi
+  if [[ $mode == --todo ]] && { [[ $shellMode != --devshells ]] || ((${#requested[@]})); }; then
+    usage >&2; exit 2
+  fi
+fi
+if ((${#skipShells[@]})) && [[ $shellMode != --devshells || $mode != --todo ]]; then
+  usage >&2; exit 2
+fi
 if $profiles && ! $apply; then usage >&2; exit 2; fi
-if $gpgOnly && { $detectOnly || $apply || [[ $mode != apps ]]; }; then usage >&2; exit 2; fi
+if $gpgOnly && { $detectOnly || $apply || [[ $mode != main ]]; }; then usage >&2; exit 2; fi
 
 if $gpgOnly; then
   # Solo se exportan claves públicas mínimas. Las privadas no salen del llavero.
@@ -156,9 +180,104 @@ if $detectOnly; then
 fi
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/nixos-config/actualizar"
-mkdir -p "$state"
-exec 9>"$state/lock"
-flock -n 9 || { echo "Ya hay una actualización en curso." >&2; exit 1; }
+lock_update() {
+  mkdir -p "$state"
+  exec 9>"$state/lock"
+  flock -n 9 || { echo "Ya hay una actualización en curso." >&2; exit 1; }
+}
+
+if [[ -n $shellMode ]]; then
+  target=.#devShells.x86_64-linux
+  if [[ $mode == --todo ]]; then
+    inventory=$(nix run --no-update-lock-file .#detect-hardware)
+    shells=$(NANIXOS_HARDWARE="$inventory" nix eval --impure --no-update-lock-file --raw "$target" \
+      --apply 's: let
+        h = builtins.fromJSON (builtins.getEnv "NANIXOS_HARDWARE");
+        compatible = name:
+          if builtins.elem name [ "cuda" "rapids" ] then builtins.elem h.mode [ "prime" "prime-amd" "nvidia" ]
+          else if name == "hip" then builtins.elem h.mode [ "radeon" "apu-amd" ]
+          else if name == "comfyui" then h.gfx1200
+          else true;
+      in builtins.concatStringsSep "\n" (builtins.filter compatible (builtins.attrNames s))')
+  else
+    names=$(nix eval --no-update-lock-file --raw "$target" \
+      --apply 's: builtins.concatStringsSep "\n" (builtins.attrNames s)')
+    mapfile -t available <<< "$names"
+    if ((${#requested[@]} == 0)); then
+      if [[ ! -t 0 ]]; then
+        printf '%s\n' "$names"
+        exit 0
+      fi
+      for index in "${!available[@]}"; do
+        printf '%2d) %s\n' "$((index + 1))" "${available[index]}"
+      done
+      read -r -a requested -p 'Elige números o nombres separados por espacios (Enter para salir): ' || exit 0
+      ((${#requested[@]})) || exit 0
+    fi
+    selected=()
+    for name in "${requested[@]}"; do
+      if [[ $name =~ ^[1-9][0-9]{0,5}$ ]] && ((name <= ${#available[@]})); then
+        name=${available[name-1]}
+      fi
+      if [[ ! $name =~ ^[a-zA-Z0-9_-]+$ ]] || ! grep -Fxq -- "$name" <<< "$names"; then
+        echo "devShell desconocida: $name" >&2
+        exit 2
+      fi
+      selected+=("$name")
+    done
+    shells=$(printf '%s\n' "${selected[@]}" | sort -u)
+  fi
+
+  lock_update
+  failedShells=()
+  declare -A skipped=()
+
+  for skipShell in "${skipShells[@]}"; do
+    if ! grep -Fxq -- "$skipShell" <<< "$shells"; then
+      echo "La devShell '$skipShell' no figura entre las compatibles." >&2
+      exit 2
+    fi
+    skipped["$skipShell"]=1
+    echo "Se omitirá la validación de la devShell '$skipShell'." >&2
+  done
+  validShells=()
+  while IFS= read -r shell; do
+    [[ -n $shell ]] || continue
+    [[ -z ${skipped["$shell"]:-} ]] || continue
+    echo "Evaluando devShell $shell"
+    shellLog="$state/devshell-$shell.log"
+    if nix eval --no-update-lock-file --raw "$target.$shell.drvPath" \
+        2>&1 >/dev/null | tee "$shellLog" >&2; then
+      validShells+=("$shell")
+    else
+      failedShells+=("$shell")
+      echo "Falló la evaluación de $shell. Se omite su construcción." >&2
+    fi
+  done <<< "$shells"
+
+  for shell in "${validShells[@]}"; do
+    echo "Comprobando devShell $shell"
+    shellLog="$state/devshell-$shell.log"
+    logArgs=()
+    if [[ $shell == gnuradio ]]; then
+      logArgs+=(--print-build-logs)
+    fi
+    if ! nix build "${logArgs[@]}" --no-update-lock-file --no-link "$target.$shell" 2>&1 | tee "$shellLog" >&2; then
+      failedShells+=("$shell")
+      echo "Falló la devShell $shell. Se continúa con las demás." >&2
+    fi
+  done
+  if ((${#failedShells[@]})); then
+    for shell in "${failedShells[@]}"; do
+      echo "Falló $shell. Registro: $state/devshell-$shell.log" >&2
+    done
+    exit 1
+  fi
+  echo "DevShells verificadas: ${validShells[*]:-ninguna}"
+  exit 0
+fi
+
+lock_update
 inventory=$(nix run --no-update-lock-file .#detect-hardware)
 echo "Hardware seleccionado: $inventory"
 files=(flake.nix flake.lock modules/desktop/hypremoji/{package.nix,Cargo.lock})
@@ -200,10 +319,8 @@ github_nix() (
   nix "$@"
 )
 
-failedShells=()
 case $mode in
-  apps)
-    github_nix flake update antigravity-nix claude-code comfyui-nix nvimConfig omdrop-owl windscribe ;;
+  main) github_nix flake update ;;
   --restaurar) recover "$state/$restore" ;;
   --todo)
 # Resolve release assets before evaluating the flake. Nix verifies their hashes.
@@ -286,38 +403,7 @@ if old != emoji:
 path.write_text(text)
 PY
     github_nix flake update --refresh
-    shells=$(NANIXOS_HARDWARE="$inventory" nix eval --impure --no-update-lock-file --raw .#devShells.x86_64-linux \
-      --apply 's: let
-        h = builtins.fromJSON (builtins.getEnv "NANIXOS_HARDWARE");
-        compatible = name:
-          if builtins.elem name [ "cuda" "rapids" ] then builtins.elem h.mode [ "prime" "prime-amd" "nvidia" ]
-          else if name == "hip" then builtins.elem h.mode [ "radeon" "apu-amd" ]
-          else if name == "comfyui" then h.gfx1200
-          else true;
-      in builtins.concatStringsSep "\n" (builtins.filter compatible (builtins.attrNames s))')
     nix build --no-update-lock-file --no-link .#codex
-    declare -A skipped=()
-    for skipShell in "${skipShells[@]}"; do
-      if ! grep -Fxq -- "$skipShell" <<< "$shells"; then
-        echo "La devShell '$skipShell' no figura entre las compatibles." >&2
-        exit 2
-      fi
-      skipped["$skipShell"]=1
-      echo "Se omitirá la validación de la devShell '$skipShell'." >&2
-    done
-    while IFS= read -r shell; do
-      [[ -z ${skipped["$shell"]:-} ]] || continue
-      echo "Comprobando devShell $shell"
-      shellLog="$state/devshell-$shell.log"
-      if ! nix build --no-update-lock-file --no-link ".#devShells.x86_64-linux.$shell" 2>&1 | tee "$shellLog" >&2; then
-        if [[ $shell == gnuradio ]]; then
-          echo "GNU Radio es obligatorio. Se cancela la actualización." >&2
-          exit 1
-        fi
-        failedShells+=("$shell")
-        echo "Falló la devShell $shell. Se continúa con las demás." >&2
-      fi
-    done <<< "$shells"
     ;;
 esac
 
@@ -341,19 +427,6 @@ nix store diff-closures /run/current-system "$system"
 trap - EXIT INT TERM
 if ((${#omitted[@]})); then
   echo "Aplicaciones ausentes del nuevo sistema: ${omitted[*]}" >&2
-fi
-if ((${#failedShells[@]})); then
-  for shell in "${failedShells[@]}"; do
-    shellLog="$state/devshell-$shell.log"
-    reason=$(sed -n 's/.*- unsupportedPython .*: //p' "$shellLog" | head -n 1) || reason=""
-    echo "Falló $shell. ${reason:+$reason. }Registro: $shellLog" >&2
-  done
-fi
-if [[ $mode == --todo ]]; then
-  echo "Abre una nueva devShell para usar las herramientas actualizadas."
-  if ((${#skipShells[@]})); then
-    echo "Sin validar (${skipShells[*]}): podrían fallar con el nuevo flake.lock." >&2
-  fi
 fi
 if $apply; then
   # El módulo NVIDIA y las sesiones de CBM pueden seguir usando los

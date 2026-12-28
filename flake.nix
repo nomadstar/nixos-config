@@ -7,6 +7,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     nixpkgs-unstable.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    nixpkgs-radio.url = "github:NixOS/nixpkgs/nixos-26.05";
 
     # User environment manager
     home-manager.url = "github:nix-community/home-manager/master";
@@ -58,6 +59,7 @@
       self,
       nixpkgs,
       nixpkgs-unstable,
+      nixpkgs-radio,
       home-manager,
       nvimConfig,
       sops-nix,
@@ -73,20 +75,8 @@
 
       # Base nixpkgs set (rolling, unfree-free by default)
       pkgs = nixpkgs.legacyPackages.${system};
-      # Follow nixpkgs when its default catches up with the latest stable series.
-      userPython = if pkgs.lib.versionAtLeast pkgs.python3.version "3.15"
-        then pkgs.python3 else pkgs.python315;
-      # CastXML 315fbacc4e4b, only until nixpkgs ships the Clang API change.
-      radioPkgs = pkgs.extend (_: prev: {
-        castxml = if prev.lib.versionOlder prev.llvmPackages.libclang.version "23" then prev.castxml else prev.castxml.overrideAttrs (old: {
-          postPatch = (old.postPatch or "") + ''
-            if grep -q 'getRawCommentForDeclNoCache(d)' src/Output.cxx; then
-              substituteInPlace src/Output.cxx --replace-fail \
-                'getRawCommentForDeclNoCache(d)' 'getRawCommentNoCache(d)'
-            fi
-          '';
-        });
-      });
+      # Use the same Python 3.15 series across environments (3.15.3 in flake.lock).
+      userPython = pkgs.python315;
 
       # Opt-in unfree package set (for CUDA, VSCode, etc.)
       pkgsUnfree = import nixpkgs {
@@ -96,6 +86,8 @@
 
       # Deliberately bleeding-edge package set for fast-moving tools
       pkgsUnstable = nixpkgs-unstable.legacyPackages.${system};
+      # Use upstream radio packages while unstable CastXML fails with Clang 23.
+      radioPkgs = nixpkgs-radio.legacyPackages.${system};
 
       copilotPkg = (import nixpkgs-unstable {
         inherit system;
@@ -379,6 +371,13 @@
           sops-nix.nixosModules.sops
           home-manager.nixosModules.home-manager
           {
+            nixpkgs.config.problems.handlers.jedi.unsupportedPython = "warn";
+            nixpkgs.overlays = [
+              (final: _prev: {
+                python3 = final.python315;
+                python3Packages = final.python315.pkgs;
+              })
+            ];
             home-manager.useGlobalPkgs = true;
             home-manager.useUserPackages = true;
             home-manager.backupFileExtension = "hm-backup";
@@ -473,9 +472,15 @@
         };
         cuda = import ./devshells/cuda-flake.nix { inherit pkgs pkgsUnfree; };
         comfyui = import ./devshells/comfyui-flake.nix { inherit pkgs comfyui-nix system; };
-        pentest = import ./devshells/pentest-flake.nix { inherit pkgs userPython; };
-        gnuradio = import ./devshells/gnuradio-flake.nix { inherit radioPkgs; };
-        sdr = import ./devshells/sdr-flake.nix { inherit radioPkgs; };
+        pentest = import ./devshells/pentest-flake.nix {
+          inherit pkgs;
+          userPython = (import nixpkgs {
+            inherit system;
+            config.problems.handlers.jedi.unsupportedPython = "warn";
+          }).python315;
+        };
+        gnuradio = import ./devshells/gnuradio-flake.nix { pkgs = radioPkgs; };
+        sdr = import ./devshells/sdr-flake.nix { pkgs = radioPkgs; };
         rapids = import ./devshells/rapids-flake.nix { inherit pkgs pkgsUnfree; };
         developer = import ./devshells/developer-flake.nix { inherit pkgs pkgsUnfree antigravity-nix system; };
         hip = import ./devshells/hip-flake.nix { inherit pkgs; };
@@ -492,7 +497,7 @@
           cp ${./modules/hardware/detect_hardware.py} detect_hardware.py
           cp ${./modules/hardware/test_detection.py} test_detection.py
           cp ${./modules/hardware/npu-models.json} npu-models.json
-          ${pkgs.python3}/bin/python3 -B test_detection.py
+          ${userPython}/bin/python3 -B test_detection.py
           touch "$out"
         '';
         gpu-classify = pkgs.runCommand "gpu-classify-tests" {} ''

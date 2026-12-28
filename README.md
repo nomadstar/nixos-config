@@ -188,19 +188,19 @@ from any directory.
 | `~/nixos-config/actualizar --gpg` | Export the public half of every local GPG secret key to `keys/<fingerprint>.asc`. It does not build, update or commit. |
 | `~/nixos-config/actualizar --gpg-nuke` | **Irreversible.** Revoke every GPG secret key on this machine and re-export the public keys. Requires typing `REVOCAR`. |
 | `~/nixos-config/actualizar --gpg-hard-nuke` | **Irreversible.** As above, plus apply `keys/revocations/<fingerprint>.rev` certificates to the keys of other machines. Requires typing `REVOCAR TODO`. |
-| `~/nixos-config/actualizar` | Refresh selected application inputs and validate the build. |
-| `~/nixos-config/actualizar --todo` | Refresh all flake inputs and the releases managed by the script, then build compatible dev shells and the local system. See [agent pins](#desktop-cloud-agents). |
+| `~/nixos-config/actualizar` | Update the main flake lock and build NixOS without building dev shells. |
+| `~/nixos-config/actualizar --todo` | Refresh all flake inputs and the releases managed by the script, then build the local system. See [agent pins](#desktop-cloud-agents). |
+| `~/nixos-config/actualizar --devshell` | List shells and select by number or name in a terminal. Press Enter to cancel. |
+| `~/nixos-config/actualizar --devshell developer gnuradio` | Evaluate and build only the named shells. |
+| `~/nixos-config/actualizar --devshells --todo` | Build all hardware-compatible shells. Use `--omitir-shell NAME...` to skip some. |
 | `~/nixos-config/actualizar --comprobar` | Validate the current checkout without updating dependencies. |
 | `~/nixos-config/actualizar --comprobar --aplicar` | Rebuild the reviewed checkout and activate it with sudo. |
 | `~/nixos-config/actualizar --restaurar ID` | Restore a backup by its printed ID and validate it. |
 
 ### Review before activation
 
-Start with the first command for routine updates. It refreshes
-`antigravity-nix`, `claude-code`, `comfyui-nix`, `nvimConfig`, `omdrop-owl`,
-and `windscribe`. Both Nixpkgs inputs and Home Manager stay locked.
-Use `--todo` periodically for system and security updates, including Hyprland,
-GTK and ReGreet. It refreshes Codex, both Ollama builds, Orca, SONE,
+Run `./actualizar` to update the shared flake inputs and build NixOS.
+Use `--todo` to also refresh releases managed by the script. It refreshes Codex, both Ollama builds, Orca, SONE,
 codebase-memory-mcp and HyprEmoji, then runs `nix flake update --refresh`
 in this repository only. Independent project flakes keep their own lockfiles.
 
@@ -211,11 +211,12 @@ in this repository only. Independent project flakes keep their own lockfiles.
 git -C ~/nixos-config diff
 ```
 
-`--todo` builds the general shells, CUDA and RAPIDS for NVIDIA, HIP for
-AMD compute, and ComfyUI for the supported Radeon. It skips unrelated GPU
-toolchains. Each shell builds separately. GNU Radio is required unless explicitly skipped
-with `--omitir-shell gnuradio`. Other failed shells remain declared
-and are reported at the end. Open a fresh shell to pick up new binaries.
+Dev shell commands use the current shared `flake.lock` and never activate
+or build NixOS. Run them after updating the main flake to pick up changes.
+`--devshells --todo` selects general shells and compatible GPU toolchains.
+The updater tries each selected shell and returns a nonzero status if any
+fail. It prints the log paths for failed shells. Without a terminal,
+`--devshell` prints one name per line and exits.
 
 The updater retries the optional desktop apps in `optionalApps` in
 `modules/core/packages.nix` on every build, including `--comprobar`.
@@ -365,7 +366,7 @@ work when adding extras. Nix builds the selected shell before saving
 `shell-packages.json`. Removing an extra leaves the original shell definition
 intact. A broken base shell can prevent validation. `./tienda actualizar`
 runs `./actualizar --todo` for the whole repository, including shared inputs.
-Review its summary for failed optional shells. Activation is separate.
+Run `./actualizar --devshells --todo` separately to verify shells.
 
 ### GNU Radio and Clang 23
 
@@ -433,7 +434,7 @@ helper fetches Kilo's official Linux x64 binary and patches it for NixOS.
 To upgrade Kilo, substitute the desired version in
 `npm view @kilocode/cli-linux-x64@7.10.0 dist.integrity`. Update the version
 and SHA-512 integrity string together in `agentTools`, then rerun the
-version check. `actualizar --todo` builds the shell but leaves this pin
+version check. `actualizar --todo` leaves this pin
 unchanged.
 
 ### Codex and Hermes

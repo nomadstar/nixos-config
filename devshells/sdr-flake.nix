@@ -1,8 +1,8 @@
-{ radioPkgs }:
+{ pkgs }:
 
-radioPkgs.mkShell {
+pkgs.mkShell {
   name = "sdr-devshell";
-  packages = with radioPkgs; [
+  packages = with pkgs; [
     # Drivers / hardware
     rtl-sdr hackrf airspy airspyhf soapysdr uhd
 
@@ -13,7 +13,7 @@ radioPkgs.mkShell {
     urh inspectrum multimon-ng rtl_433 dump1090-fa
 
     # GNU Radio / DSP
-    radioPkgs.gnuradio gnuradioPackages.osmosdr
+    pkgs.gnuradio gnuradioPackages.osmosdr gnuradio
 
     # Modos digitales
     fldigi direwolf wsjtx
